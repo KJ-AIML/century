@@ -43,6 +43,22 @@ import kotlinx.serialization.json.Json
     @Serializable data class Members(val space: String, val channel: String) : Go
     @Serializable data class Ask(val id: String) : Go
     @Serializable data class Card(val space: String, val id: String) : Go
+    @Serializable data class Agent(val id: String) : Go
+    @Serializable data class Live(val id: String) : Go
+    @Serializable data class Changes(val agent: String) : Go
+    @Serializable data class New(val space: String = "") : Go
+    @Serializable data class Night(val computer: String = "", val project: String = "") : Go
+    @Serializable data class Morning(val computer: String, val project: String) : Go
+    @Serializable data object Quotas : Go
+    @Serializable data object Computers : Go
+    @Serializable data object Settings : Go
+    @Serializable data object Search : Go
+    @Serializable data class Issues(val space: String) : Go
+    @Serializable data class Issue(val space: String, val id: String) : Go
+    @Serializable data class Files(val space: String) : Go
+    @Serializable data class File(val space: String, val path: String) : Go
+    @Serializable data class Memory(val space: String) : Go
+    @Serializable data class People(val space: String) : Go
 }
 
 enum class Tab(val icon: String) { Spaces("stack"), Needs("inbox"), Board("board"), Agents("people"), You("user") }
@@ -50,6 +66,8 @@ private fun word(t: Tab) = when (t) { Tab.Spaces -> "Space"; Tab.Needs -> tr("Ne
 
 class Nav(tab: Tab = Tab.Spaces, pages: List<Go> = emptyList()) {
     var tab by mutableStateOf(tab); private set
+    /** The Space whose board is shown. Empty: all. */
+    var place by mutableStateOf("")
     val pages: SnapshotStateList<Go> = mutableStateListOf<Go>().apply { addAll(pages) }
     fun go(tab: Tab) { pages.clear(); this.tab = tab }
     fun open(page: Go) { if (pages.lastOrNull() != page) pages += page }
@@ -75,6 +93,15 @@ class Act(private val scope: CoroutineScope) {
         busy = name
         scope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { App.me.notice = said(e) } finally { busy = null } }
     }
+}
+/** What a page reads from a relay or a computer: the answer, or a sentence why there is none. */
+class Loaded<T>(val value: T?, val error: String?, val again: () -> Unit)
+@Composable fun <T> load(vararg keys: Any?, on: Boolean = true, work: suspend () -> T): Loaded<T> {
+    var turn by remember { mutableIntStateOf(0) }
+    var got by remember(*keys) { mutableStateOf<T?>(null) }
+    var error by remember(*keys) { mutableStateOf<String?>(null) }
+    LaunchedEffect(*keys, on, turn) { if (on) try { got = work(); error = null } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } }
+    return Loaded(got, error) { turn++ }
 }
 @Composable fun rememberAct(): Act { val scope = rememberCoroutineScope(); return remember { Act(scope) } }
 
@@ -125,6 +152,22 @@ class Act(private val scope: CoroutineScope) {
     is Go.Members -> MembersPage(p.space, p.channel)
     is Go.Ask -> AskPage(p.id)
     is Go.Card -> CardPage(p.space, p.id)
+    is Go.Agent -> AgentPage(p.id)
+    is Go.Live -> LivePage(p.id)
+    is Go.Changes -> ChangesPage(p.agent)
+    is Go.New -> NewAgent(p.space)
+    is Go.Night -> NightPage(p.computer, p.project)
+    is Go.Morning -> MorningPage(p.computer, p.project)
+    Go.Quotas -> QuotasPage()
+    Go.Computers -> ComputersPage()
+    Go.Settings -> SettingsPage()
+    Go.Search -> SearchPage()
+    is Go.Issues -> IssuesPage(p.space)
+    is Go.Issue -> IssuePage(p.space, p.id)
+    is Go.Files -> FilesPage(p.space)
+    is Go.File -> FilePage(p.space, p.path)
+    is Go.Memory -> MemoryPage(p.space)
+    is Go.People -> PeoplePage(p.space)
 }
 
 @Composable private fun Stop(t: Tab, modifier: Modifier) {

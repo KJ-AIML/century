@@ -248,6 +248,10 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
         _state.update { s -> s.copy(boards = if (b != null) s.boards + (computer to b) else s.boards - computer) }
     }
 
+    /** Reads something of a computer. Throws [OrderError]. */
+    suspend fun ask(computer: String, op: String, vararg params: Pair<String, JsonElement?>, wait: Long = 60_000): JsonElement =
+        link.call(computer, op, JsonObject(params.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()), wait)
+
     /** Tells a computer to do something and reads its side again. Throws [OrderError]. */
     suspend fun order(computer: String, op: String, vararg params: Pair<String, JsonElement?>, wait: Long = 60_000): JsonElement {
         val p = JsonObject(params.mapNotNull { (k, v) -> v?.let { k to it } }.toMap())

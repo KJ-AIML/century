@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Everything from a relay or another computer is read leniently: a newer version may add fields. */
 val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
@@ -57,7 +58,7 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 /** `board` of a computer (src-tauri/src/controller/remote.rs remote_board). */
 @Serializable data class Computer(
     val computer: String = "", val platform: String = "", val version: String = "", val spaces: List<Place> = emptyList(), val agents: List<Agent> = emptyList(),
-    val on: List<OnCard> = emptyList(), val prompts: List<Prompt> = emptyList(), val night: Night = Night(), val tools: List<Tool> = emptyList(),
+    val on: List<OnCard> = emptyList(), val prompts: List<Prompt> = emptyList(), val night: Night = Night(), val memory: List<Suggestion> = emptyList(), val tools: List<Tool> = emptyList(),
 )
 @Serializable data class Place(val localId: String = "", val spaceId: String = "", val name: String = "", val workspaceId: String = "")
 @Serializable data class OnCard(val taskId: String = "", val sessionId: String = "")
@@ -85,10 +86,38 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 @Serializable data class Night(val shifts: List<Shift> = emptyList(), val cards: List<NightCard> = emptyList(), val routines: List<Routine> = emptyList())
 @Serializable data class Shift(
     val workspaceId: String = "", val keep: Double = 0.0, val usd: Double = 0.0, val startMin: Int = 0, val endMin: Int = 0, val nightly: JsonElement? = null, val state: String = "",
-    val startsAt: Long = 0, val endsAt: Long = 0, val note: String = "",
+    val startsAt: Long = 0, val endsAt: Long = 0, val lastFrom: Long = 0, val lastUntil: Long = 0, val note: String = "",
 )
-@Serializable data class NightCard(val workspaceId: String = "", val taskId: String = "", val sessionId: String = "", val picked: JsonElement? = null, val state: String = "", val title: String = "", val name: String = "", val note: String = "")
-@Serializable data class Routine(val id: String, val workspaceId: String = "", val sessionId: String = "", val title: String = "", val body: String = "", val days: JsonElement? = null, val atMin: Int = 0, val enabled: JsonElement? = null)
+@Serializable data class NightCard(val workspaceId: String = "", val taskId: String = "", val sessionId: String = "", val picked: JsonElement? = null, val state: String = "", val title: String = "", val name: String = "", val note: String = "", val spaceId: String = "", val sentAt: Long = 0, val doneAt: Long = 0, val answer: String = "")
+@Serializable data class Routine(val id: String, val workspaceId: String = "", val sessionId: String = "", val title: String = "", val body: String = "", val days: JsonElement? = null, val atMin: Int = 0, val onlyNew: JsonElement? = null, val enabled: JsonElement? = null, val offReason: String = "")
+
+/** A flag of the board comes as true or as 1. */
+val JsonElement?.on: Boolean get() = (this as? JsonPrimitive)?.content.let { it == "true" || it == "1" || it == "1.0" }
+
+/** A note an agent asks the owner to keep (`board.memory`). */
+@Serializable data class Suggestion(val id: String, val workspaceId: String = "", val sessionId: String = "", val agent: String = "", val fact: String = "", val ref: String = "", val replaces: String = "", val createdAt: Long = 0)
+@Serializable data class Remembered(val id: String = "", val text: String = "", val by: String = "", val at: JsonElement? = null, val ref: String = "", val changed: Boolean = false)
+@Serializable data class Memory(val exists: Boolean = false, val notes: List<Remembered> = emptyList())
+
+@Serializable data class WorkStatus(val exists: Boolean = false, val branch: String = "", val baseBranch: String = "", val ahead: Int = 0, val behind: Int = 0, val dirtyCount: Int = 0, val canMerge: Boolean = false, val mergeBlocker: String = "")
+@Serializable data class ChangedFile(val path: String = "", val oldPath: String = "", val status: String = "", val added: Int? = null, val deleted: Int? = null, val binary: Boolean = false)
+@Serializable data class ChangedFiles(val files: List<ChangedFile> = emptyList(), val truncated: Boolean = false)
+@Serializable data class Totals(val added: Int = 0, val deleted: Int = 0, val files: Int = 0)
+/** `work.changes`. `ok` false: `title` and `reason` say why there is nothing to compare. */
+@Serializable data class Changes(val ok: Boolean = false, val title: String = "", val reason: String = "", val branch: String = "", val head: String = "", val committed: ChangedFiles = ChangedFiles(), val staged: ChangedFiles = ChangedFiles(), val unstaged: ChangedFiles = ChangedFiles(), val untracked: ChangedFiles = ChangedFiles(), val totals: Totals = Totals()) {
+    val all get() = listOf("committed" to committed, "staged" to staged, "unstaged" to unstaged, "untracked" to untracked).flatMap { (s, l) -> l.files.map { s to it } }
+}
+@Serializable data class DiffLine(val t: String = " ", val o: Int? = null, val n: Int? = null, val s: String = "")
+@Serializable data class Hunk(val header: String = "", val lines: List<DiffLine> = emptyList())
+@Serializable data class FileDiff(val ok: Boolean = false, val title: String = "", val reason: String = "", val hunks: List<Hunk> = emptyList(), val binary: Boolean = false, val truncated: Boolean = false)
+
+@Serializable data class Models(val models: List<Option> = emptyList(), val efforts: List<String> = emptyList())
+@Serializable data class Limit(val label: String = "", val remainingPercent: Double? = null, val resetAtMs: Long? = null, val detail: String = "")
+@Serializable data class LimitGroup(val title: String = "", val rows: List<Limit> = emptyList())
+@Serializable data class Account(val provider: String = "", val plan: String = "", val status: String = "", val groups: List<LimitGroup> = emptyList())
+@Serializable data class Quotas(val fetchedAt: Long = 0, val accounts: List<Account> = emptyList())
+/** What one agent used on one day (`costs`). `day` counts from 1970 in the phone's own time; `unpriced` turns have no known price. */
+@Serializable data class Cost(val workspaceId: String = "", val sessionId: String = "", val name: String = "", val provider: String = "", val day: Long = 0, val tokens: Long = 0, val usd: Double = 0.0, val unpriced: Int = 0)
 
 /** An agent's screen (`agent.look`). `same` means nothing changed since `at`. */
 @Serializable data class Screen(

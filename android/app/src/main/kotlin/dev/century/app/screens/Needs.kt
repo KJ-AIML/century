@@ -31,7 +31,7 @@ private fun DeskState.where(n: Need) = listOfNotNull(kept.details[n.spaceId]?.le
     val asks = s.needs; val checks = remember(s.kept.details) { s.toCheck() }
     val count = (asks.map { it.spaceId } + checks.map { it.space.space.id }).groupingBy { it }.eachCount()
     Column(Modifier.fillMaxSize()) {
-        Top(tr("Needs you", "รอคุณ"))
+        Top(tr("Needs you", "รอคุณ")) { SearchBtn() }
         Offline()
         if (asks.isEmpty() && checks.isEmpty()) {
             val busy = remember(s.boards, s.kept.details) { s.everyone().count { it.mood == Mood.Working } }

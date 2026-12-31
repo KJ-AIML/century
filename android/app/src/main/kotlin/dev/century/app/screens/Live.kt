@@ -40,8 +40,8 @@ data class Seen(val screen: Screen?, val error: String?)
     return seen
 }
 
-@Composable fun Terminal(s: Seen, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(14.dp)
+@Composable fun Terminal(s: Seen, modifier: Modifier = Modifier, corner: androidx.compose.ui.unit.Dp = 14.dp) {
+    val shape = RoundedCornerShape(corner)
     val ink = if (c.dark) c.fgDefault else Color(0xFFEDEAE3)
     Column(modifier.fillMaxWidth().clip(shape).background(c.bgTerm).border(1.dp, c.borderSubtle, shape)) {
         val lines = s.screen?.lines.orEmpty().dropLastWhile { it.isBlank() }

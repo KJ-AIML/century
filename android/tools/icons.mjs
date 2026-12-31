@@ -10,7 +10,8 @@ const src = readFileSync(join(root, "ui/visuals.js"), "utf8"), start = src.index
 const paths = new Function(src.slice(start, src.indexOf("\n};", start) + 3) + "\nreturn paths;")();
 const num = (tag, k, d = 0) => Number(tag.match(new RegExp(`\\b${k}="([^"]+)"`))?.[1] ?? d);
 const shape = (tag) => {
-  if (tag.startsWith("<path")) return tag.match(/\bd="([^"]+)"/)[1];
+  if (tag.startsWith("<path")) return tag.match(/\bd="([^"]+)"/)[1].replace(/^m/, "M0 0m"); // a path of its own starts at 0,0, one after another would not
+ 
   if (tag.startsWith("<circle")) { const x = num(tag, "cx"), y = num(tag, "cy"), r = num(tag, "r"); return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`; }
   if (tag.startsWith("<rect")) { const x = num(tag, "x"), y = num(tag, "y"), w = num(tag, "width"), h = num(tag, "height"), r = num(tag, "rx"), c = (a, b) => (r ? `a${r} ${r} 0 0 1 ${a} ${b}` : ""); return `M${x + r} ${y}h${w - 2 * r}${c(r, r)}v${h - 2 * r}${c(-r, r)}h${2 * r - w}${c(-r, -r)}v${2 * r - h}${c(r, -r)}z`; }
   throw new Error("Unknown shape: " + tag);

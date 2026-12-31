@@ -38,7 +38,7 @@ import kotlinx.serialization.json.*
 
 @Composable fun Board() {
     val s = state; val nav = nav
-    var place by rememberSaveable { mutableStateOf("") }
+    val place = nav.place.takeIf { p -> s.kept.spaces.any { it.id == p } }.orEmpty()
     var stage by rememberSaveable { mutableStateOf("in_progress") }
     var making by rememberSaveable { mutableStateOf(false) }
     val all = remember(s.kept.details) { s.cards() }
@@ -47,9 +47,9 @@ import kotlinx.serialization.json.*
     val shown = here.filter { it.card.stage == stage }.sortedByDescending { if (place.isEmpty()) it.card.updatedAt.toDouble() else it.card.rank }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Top(tr("Board", "บอร์ด"))
+            Top(tr("Board", "บอร์ด")) { SearchBtn() }
             Offline()
-            if (s.kept.spaces.size > 1) Chips(Modifier.padding(bottom = 8.dp)) { Chip(tr("All Spaces", "ทุก Space"), place.isEmpty()) { place = "" }; s.kept.spaces.forEach { r -> Chip(r.name, place == r.id) { place = r.id } } }
+            if (s.kept.spaces.size > 1) Chips(Modifier.padding(bottom = 8.dp)) { Chip(tr("All Spaces", "ทุก Space"), place.isEmpty()) { nav.place = "" }; s.kept.spaces.forEach { r -> Chip(r.name, place == r.id) { nav.place = r.id } } }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { for (st in STAGES) {
                 val on = st == stage
                 Column(Modifier.weight(1f).selectable(on, role = Role.Tab) { stage = st }.padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {

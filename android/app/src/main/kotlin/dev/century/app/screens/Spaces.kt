@@ -61,7 +61,7 @@ private fun DeskState.unreadIn(d: SpaceDetail): Unread = d.channels.filter { it.
     val here = remember(s.boards, s.kept.details, s.needs) { s.everyone().filter { d.space.id in it.spaces } }
     val on = here.filter { it.mood != Mood.Off }
     val computers = on.map { it.deviceId }.distinct().size
-    Top(d.space.name, tr(many(computers, "computer") + " · " + many(on.size, "agent"), "$computers เครื่อง · ${on.size} เอเจนต์"))
+    Top(d.space.name, tr(many(computers, "computer") + " · " + many(on.size, "agent"), "$computers เครื่อง · ${on.size} เอเจนต์")) { SearchBtn() }
     Offline()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp, 0.dp, 8.dp, 16.dp)) {
         item { Group(tr("Channels", "ห้อง")) }
@@ -69,12 +69,23 @@ private fun DeskState.unreadIn(d: SpaceDetail): Unread = d.channels.filter { it.
             val u = s.unread(ch.id)
             Line("hash", ch.name, bold = u.posts > 0, end = { if (u.posts > 0) Badge(if (u.named > 0) u.named else u.posts, u.named > 0) }) { nav.open(Go.Channel(d.space.id, ch.id)) }
         }
+        item {
+            val open = d.boardCards.count { it.stage != "done" }; val issues = d.issues.count { it.status !in SETTLED }
+            val asks = s.boards.values.sumOf { b -> val here = b.spaces.filter { it.spaceId == d.space.id }.map { it.workspaceId }; b.memory.count { it.workspaceId in here } }
+            Group(tr("In this Space", "ใน Space นี้"))
+            Line("board", tr("Board", "บอร์ด"), end = { Count(open) }) { nav.go(Tab.Board); nav.place = d.space.id }
+            Line("flag", tr("Issues", "Issue"), end = { Count(issues) }) { nav.open(Go.Issues(d.space.id)) }
+            Line("box", tr("Shared files", "ไฟล์ที่แชร์"), end = { Count(d.files.size) }) { nav.open(Go.Files(d.space.id)) }
+            Line("bookmark", tr("Project memory", "ความจำของโปรเจกต์"), end = { if (asks > 0) Badge(asks) }) { nav.open(Go.Memory(d.space.id)) }
+            Line("people", tr("Computers and agents", "คอมและเอเจนต์")) { nav.open(Go.People(d.space.id)) }
+        }
         item { Group(tr("Agents", "เอเจนต์")) }
         if (here.isEmpty()) item { Txt(tr("No agents here yet.", "ยังไม่มีเอเจนต์ที่นี่"), Type.small, c.fgMuted, Modifier.padding(12.dp, 6.dp)) }
-        items(here, { it.id }) { w -> Line(null, plainName(w.name), lead = { FaceOf(w.name, tone(w.mood), 24.dp, c.bgCanvas) }, end = { Txt(moodWord(w.mood), Type.small, if (w.mood == Mood.Off) c.fgMuted else tone(w.mood)) }) { nav.go(Tab.Agents) } }
+        items(here, { it.id }) { w -> Line(null, plainName(w.name), lead = { FaceOf(w.name, tone(w.mood), 24.dp, c.bgCanvas) }, end = { Txt(moodWord(w.mood), Type.small, if (w.mood == Mood.Off) c.fgMuted else tone(w.mood)) }) { nav.open(Go.Agent(w.id)) } }
     }
 }
 
+@Composable private fun Count(n: Int) { if (n > 0) Txt("$n", Type.small, c.fgMuted) }
 @Composable private fun Group(text: String) = Txt(text, Type.label, c.fgMuted, Modifier.padding(12.dp, 14.dp, 12.dp, 4.dp))
 @Composable private fun Line(icon: String?, text: String, bold: Boolean = false, lead: (@Composable () -> Unit)? = null, end: @Composable () -> Unit = {}, onClick: () -> Unit) =
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(12.dp, 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
