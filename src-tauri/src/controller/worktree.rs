@@ -679,18 +679,62 @@ pub(super) fn still(repo: &Path, tree: &Path, branch: &str, expected: &str) -> R
     if seen(repo, tree, branch)? == expected { Ok(()) } else { Err(CHANGED.into()) }
 }
 
-/// Stages everything, but only as `expected`: what an agent writes in this very moment is not taken along.
-/// Otherwise the index is put back.
-fn stage_as(repo: &Path, tree: &Path, branch: &str, expected: &str) -> Result<(), String> {
-    still(repo, tree, branch, expected)?;
-    let index = git_path(tree, "index")?;
-    let before = std::fs::read(&index).map_err(|e| format!("Could not read the Git index: {e}"))?;
-    let staged = git(tree, &["add", "-A"]).and_then(|_| git(tree, &["write-tree"])).and_then(|made| print(repo, tree, branch, &made));
-    if staged.as_deref() == Ok(expected) {
-        return Ok(());
+/// Git's own lock on the index of a worktree: while it is held, no other Git command stages or commits there.
+/// It goes when this is dropped.
+struct IndexLock(PathBuf);
+
+impl IndexLock {
+    fn take(index: &Path) -> Result<Self, String> {
+        let mut name = index.as_os_str().to_owned();
+        name.push(".lock");
+        let path = PathBuf::from(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => Ok(Self(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err("Git is busy in this worktree. Try again.".into()),
+            Err(e) => Err(format!("Could not lock the Git index: {e}")),
+        }
     }
-    std::fs::write(&index, before).map_err(|e| format!("Could not put the Git index back: {e}"))?;
-    Err(staged.err().unwrap_or_else(|| CHANGED.into()))
+
+    /// Makes `from` the index, in one step, and gives the lock back.
+    fn finish(self, from: &Path, index: &Path) -> std::io::Result<()> {
+        std::fs::copy(from, &self.0)?;
+        std::fs::rename(&self.0, index)?;
+        std::mem::forget(self);
+        Ok(())
+    }
+}
+
+impl Drop for IndexLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Commits everything, but only as `expected`. It is staged, compared and committed in an index of its own
+/// with the real one locked, so what is written or staged in this very moment is neither taken along nor lost.
+fn commit_as(repo: &Path, tree: &Path, branch: &str, message: &str, expected: &str) -> Result<(), String> {
+    let index = git_path(tree, "index")?;
+    let lock = IndexLock::take(&index)?;
+    still(repo, tree, branch, expected)?;
+    let own = tempfile::tempdir().map_err(|e| format!("Could not make a temporary folder: {e}"))?;
+    let mine = own.path().join("index");
+    if index.is_file() {
+        std::fs::copy(&index, &mine).map_err(|e| format!("Could not read the Git index: {e}"))?;
+    }
+    let env = [("GIT_INDEX_FILE", mine.clone().into_os_string())];
+    let run = |args: &[&str]| -> Result<String, String> {
+        let out = git_command_env(Some(tree), args, true, &env)?;
+        if out.status.success() {
+            return Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned());
+        }
+        Err(format!("git {} failed: {}", args[0], String::from_utf8_lossy(&out.stderr).trim()))
+    };
+    run(&["add", "-A"])?;
+    if print(repo, tree, branch, &run(&["write-tree"])?)? != expected {
+        return Err(CHANGED.into());
+    }
+    run(&["commit", "-m", message])?;
+    lock.finish(&mine, &index).map_err(|e| format!("It was committed, but the Git index could not be written: {e}"))
 }
 
 fn clamp_utf8(mut text: String, max_bytes: usize) -> (String, bool) {
@@ -887,11 +931,11 @@ pub(super) fn commit(tree: &Path, branch: &str, message: &str, expected: Option<
     if dirty.is_empty() {
         return Err("No uncommitted changes to commit in this worktree.".into());
     }
-    match expected {
-        Some((repo, seen)) => stage_as(repo, tree, branch, seen)?,
-        None => drop(git(tree, &["add", "-A"])?),
-    }
-    if let Err(err) = git(tree, &["commit", "-m", msg]) {
+    let done = match expected {
+        Some((repo, seen)) => commit_as(repo, tree, branch, msg, seen),
+        None => git(tree, &["add", "-A"]).and_then(|_| git(tree, &["commit", "-m", msg])).map(drop),
+    };
+    if let Err(err) = done {
         if err.to_ascii_lowercase().contains("please tell me who you are")
             || err.to_ascii_lowercase().contains("author identity unknown")
         {
@@ -1026,6 +1070,57 @@ mod tests {
         remove(&repo, &path, &branch);
         assert!(!path.exists(), "removed worktree directory should be gone");
         assert!(git(&repo, &["rev-parse", "--verify", &branch]).is_err(), "removed branch should be gone");
+    }
+
+    #[test]
+    fn a_guarded_commit_neither_takes_nor_loses_what_others_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "T"], &["config", "user.email", "t@example.test"], &["config", "commit.gpgsign", "false"]] {
+            git(&repo, args).unwrap();
+        }
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(&repo, &["add", "-A"]).unwrap();
+        git(&repo, &["commit", "-qm", "one"]).unwrap();
+        let (tree, branch) = create(&repo, "side").unwrap();
+        std::fs::write(tree.join("b.txt"), "two\n").unwrap();
+        let index = git_path(&tree, "index").unwrap();
+        let lock = PathBuf::from(format!("{}.lock", index.display()));
+
+        // Another Git command is at work: nothing is done, and its lock stays.
+        let shown = seen(&repo, &tree, &branch).unwrap();
+        std::fs::write(&lock, "theirs").unwrap();
+        assert!(commit(&tree, &branch, "x", Some((&repo, &shown))).unwrap_err().contains("busy"));
+        assert_eq!(std::fs::read(&lock).unwrap(), b"theirs");
+        std::fs::remove_file(&lock).unwrap();
+
+        // A refusal leaves what was staged exactly as it was, and no lock.
+        git(&tree, &["add", "b.txt"]).unwrap();
+        let staged = std::fs::read(&index).unwrap();
+        std::fs::write(tree.join("later.txt"), "x").unwrap();
+        assert_eq!(commit(&tree, &branch, "x", Some((&repo, &shown))).unwrap_err(), CHANGED);
+        assert_eq!(std::fs::read(&index).unwrap(), staged);
+        assert!(!lock.exists());
+
+        // While it commits, after everything was compared, another command can't stage a file into it.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let hook = repo.join(".git/hooks/pre-commit");
+            std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+            std::fs::write(&hook, "#!/bin/sh\necho x > during.txt\nif env -u GIT_INDEX_FILE git add during.txt 2>/dev/null; then echo in > ../staged; fi\nexit 0\n").unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let shown = seen(&repo, &tree, &branch).unwrap();
+        commit(&tree, &branch, "two", Some((&repo, &shown))).unwrap();
+        assert_eq!(git(&tree, &["show", "--format=", "--name-only", "HEAD"]).unwrap(), "b.txt\nlater.txt");
+        assert!(!lock.exists());
+        #[cfg(unix)]
+        {
+            assert!(!tree.parent().unwrap().join("staged").exists());
+            assert_eq!(porcelain_lines(&tree, true), ["?? during.txt"], "the index is the one of the commit");
+        }
     }
 
     #[test]

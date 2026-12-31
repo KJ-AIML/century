@@ -29,13 +29,16 @@ class ShareActivity : Window() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val uris = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))).orEmpty()
-        val files = uris.take(MOST_FILES).mapNotNull { given(this, it) }
         val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).filter { it.isNotBlank() }.distinct().joinToString("\n").take(8000)
-        if (files.isEmpty() && text.isEmpty()) { Toast.makeText(this, tr("There is nothing here to send.", "ไม่มีอะไรให้ส่ง"), Toast.LENGTH_LONG).show(); finish(); return }
+        fun nothing() { Toast.makeText(this, tr("There is nothing here to send.", "ไม่มีอะไรให้ส่ง"), Toast.LENGTH_LONG).show(); finish() }
+        if (uris.isEmpty() && text.isEmpty()) return nothing()
         show {
             val app = App.me; val desk = app.desk
             if (app.locked) Box(Modifier.fillMaxSize().background(c.bgCanvas)) { LockPage() }
-            else if (desk != null) CompositionLocalProvider(LocalDesk provides desk) { val s by desk.state.collectAsStateWithLifecycle(); CompositionLocalProvider(LocalState provides s) { ShareSheet(files, text, uris.size - files.size) { sent -> if (sent != null) Toast.makeText(this, sent, Toast.LENGTH_SHORT).show(); finish() } } }
+            else if (desk != null) {
+                val files by produceState<List<Given>?>(null) { val got = uris.take(MOST_FILES).mapNotNull { given(applicationContext, it) }; if (got.isEmpty() && text.isEmpty()) nothing() else value = got }
+                CompositionLocalProvider(LocalDesk provides desk) { val s by desk.state.collectAsStateWithLifecycle(); CompositionLocalProvider(LocalState provides s) { files?.let { f -> ShareSheet(f, text, uris.size - f.size) { sent -> if (sent != null) Toast.makeText(this, sent, Toast.LENGTH_SHORT).show(); finish() } } ?: Sheet({ finish() }) { Bones(2) } } }
+            }
             else if (app.open) Sheet({ finish() }) { Txt(tr("Sign in to your relay first", "เข้า relay ก่อน"), Type.title); Spacer(Modifier.height(16.dp)); Btn(tr("Open Century", "เปิด Century"), Modifier.fillMaxWidth(), Look.Primary) { startActivity(Intent(this@ShareActivity, MainActivity::class.java)); finish() } }
         }
     }

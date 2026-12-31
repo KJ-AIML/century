@@ -84,6 +84,18 @@ object Notices {
         if (next.told != app.vault.told) app.vault.told = next.told
     }
 
+    /** Writes the notifications that stand once more, without a sound: whether their text may be seen has changed. */
+    @Synchronized fun again(app: App, s: DeskState?) {
+        val there = app.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.id == ID && it.tag != ALL }.mapNotNull { it.tag }
+        val known = app.vault.told?.shown.orEmpty()
+        val all = s?.takeIf { it.loaded }?.alerts().orEmpty().associateBy { it.tag }
+        there.forEach { tag ->
+            val a = all[tag]?.takeIf { tag in known }
+            // What can't be written again is taken away.
+            if (s == null || a == null) manager(app).cancel(tag, ID) else try { manager(app).notify(tag, ID, build(app, s, a, true)) } catch (_: SecurityException) {}
+        }
+    }
+
     fun clear(c: Context) = manager(c).cancelAll()
 
     private fun base(c: Context, channel: String) = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.mark_small).setColor(0xFFF86A4B.toInt()).setAutoCancel(true).setOnlyAlertOnce(false)
@@ -110,14 +122,22 @@ object Notices {
         if (!hush) b.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         // Answers on the lock screen are for short questions only, and not when the app itself is locked.
         if (!hush) need?.quick?.options?.forEach { o ->
-            val go = PendingIntent.getBroadcast(app, 0, Intent(app, AnswerReceiver::class.java).setData(Uri.fromParts("century", "answer", need.id + "/" + o.label)).putExtra("need", need.id).putExtra("label", o.label), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val go = PendingIntent.getBroadcast(app, 0, Intent(app, AnswerReceiver::class.java).setData(Uri.fromParts("century", "answer", need.id + "/" + o.label + "/" + mark(app, need))).putExtra("need", need.id).putExtra("label", o.label).putExtra("mark", mark(app, need)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(NotificationCompat.Action.Builder(0, o.label, go).setShowsUserInterface(false).build())
         }
         return b.build()
     }
 
     fun answered(app: App, id: String) = manager(app).cancel(ASK + id, ID)
-    fun failed(app: App, id: String, why: String) { if (shown(app)) try { manager(app).notify(ASK + id, ID, base(app, AlertKind.Ask.name).setContentTitle(tr("Your answer was not sent", "ยังไม่ได้ส่งคำตอบ")).setContentText(why).setContentIntent(open(app, Go.Ask(id))).build()) } catch (_: SecurityException) {} }
+    /** Names the question as it was shown and the sign-in it was shown to. */
+    fun mark(app: App, need: Need): String = java.security.MessageDigest.getInstance("SHA-256").digest((app.vault.signInId + "\n" + need.id + "\n" + need.quick).toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** The answer is on its way but the relay was not reached. It goes by itself later. */
+    fun waits(app: App, id: String) = tell(app, id, tr("Your answer waits", "คำตอบรอส่งอยู่"), tr("It goes when the relay can be reached.", "จะส่งเองเมื่อติดต่อ relay ได้"))
+    /** It may have arrived: the question goes away by itself when it did. */
+    fun unsure(app: App, id: String) = tell(app, id, tr("Your answer may not have arrived", "ไม่แน่ใจว่าคำตอบถึงหรือยัง"), tr("Nothing came back in time. Open Century to see it.", "ไม่มีอะไรตอบกลับทันเวลา เปิด Century เพื่อดู"))
+    fun failed(app: App, id: String, why: String) = tell(app, id, tr("Your answer was not sent", "ยังไม่ได้ส่งคำตอบ"), if (app.vault.hush) tr("Open Century to see it", "เปิด Century เพื่อดู") else why)
+    @Synchronized private fun tell(app: App, id: String, title: String, text: String) { if (shown(app)) try { manager(app).notify(ASK + id, ID, base(app, AlertKind.Ask.name).setContentTitle(title).setContentText(text).setContentIntent(open(app, Go.Ask(id))).build()) } catch (_: SecurityException) {} }
 
     fun live(c: Context): Notification = base(c, LIVE).setAutoCancel(false).setOngoing(true).setSilent(true).setShowWhen(false).setContentTitle(tr("Connected to your relay", "เชื่อมต่อกับ relay อยู่"))
         .setContentText(tr("Tells you at once when an agent needs you", "แจ้งทันทีเมื่อเอเจนต์ต้องการคุณ")).setContentIntent(open(c, null)).build()
@@ -169,14 +189,25 @@ class AnswerReceiver : BroadcastReceiver() {
         app.scope.launch {
             try {
                 if (app.vault.hush) return@launch
-                val done = withTimeoutOrNull(9_000) {
-                    val desk = app.ready() ?: throw OrderError("")
-                    val need = desk.state.value.needs.firstOrNull { it.id == id } ?: throw OrderError(tr("Open the app to answer.", "เปิดแอปเพื่อตอบ"))
-                    val q = need.quick?.takeIf { q -> q.options.any { it.label == label } } ?: throw OrderError(tr("The question changed. Open the app to answer.", "คำถามเปลี่ยนไปแล้ว เปิดแอปเพื่อตอบ"))
-                    val (words, answer) = picked(q, listOf(label))
-                    desk.answer(need, words, answer)?.join(); true
+                val changed = tr("The question changed. Open the app to answer.", "คำถามเปลี่ยนไปแล้ว เปิดแอปเพื่อตอบ")
+                app.signedIn { desk ->
+                    // Joined, a post can still wait for a connection or have been refused.
+                    fun left() = desk.state.value.kept.outbox.lastOrNull { it.post.body.contains(id) }
+                    val done = try { withTimeoutOrNull(8_500) {
+                        val need = desk.state.value.needs.firstOrNull { it.id == id } ?: throw OrderError(tr("Open the app to answer.", "เปิดแอปเพื่อตอบ"))
+                        if (Notices.mark(app, need) != intent.getStringExtra("mark")) throw OrderError(changed)
+                        val q = need.quick?.takeIf { q -> q.options.any { it.label == label } } ?: throw OrderError(changed)
+                        val (words, answer) = picked(q, listOf(label))
+                        desk.answer(need, words, answer)?.join(); true
+                    } } catch (e: OrderError) { if (e.message == LATE) Notices.unsure(app, id) else Notices.failed(app, id, said(e)); return@signedIn }
+                    val post = left()
+                    when {
+                        post != null && post.error.isEmpty() -> Notices.waits(app, id)
+                        post != null -> Notices.failed(app, id, said(OrderError(post.error)))
+                        done == true -> Notices.answered(app, id)
+                        else -> Notices.unsure(app, id)
+                    }
                 }
-                if (done == true) Notices.answered(app, id) else Notices.failed(app, id, tr("The relay did not answer in time. Open the app to see it.", "relay ไม่ตอบทันเวลา เปิดแอปเพื่อดู"))
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Notices.failed(app, id, said(e)) } finally { wait.finish() }
         }
     }

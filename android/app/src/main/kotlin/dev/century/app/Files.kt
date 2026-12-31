@@ -21,21 +21,28 @@ const val MOST_FILES = 8
 private const val MOST = 25 * 1024 * 1024
 private fun authority(c: Context) = c.packageName + ".opened"
 
-/** Only what another app lends: never a path, which could point at this app's own files. */
-fun given(c: Context, uri: Uri): Given? {
+/** Only what another app lends: never a path, which could point at this app's own files. The other app may be slow to say. */
+suspend fun given(c: Context, uri: Uri): Given? = withContext(Dispatchers.IO) { ask(c, uri) }
+private fun ask(c: Context, uri: Uri): Given? {
     if (uri.scheme != "content" || uri.authority.orEmpty().substringAfter('@') == authority(c)) return null
     return try {
         val r = c.contentResolver
         var name = "file"; var size = 0L
-        r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) { it.getString(0)?.let { n -> name = n }; size = it.getLong(1) } }
+        r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) {
+            // An app may leave either out.
+            fun at(column: String) = it.getColumnIndex(column).takeIf { i -> i >= 0 && !it.isNull(i) }
+            at(OpenableColumns.DISPLAY_NAME)?.let { i -> it.getString(i) }?.takeIf { n -> n.isNotBlank() }?.let { n -> name = n }
+            at(OpenableColumns.SIZE)?.let { i -> size = it.getLong(i).coerceAtLeast(0) }
+        } }
         Given(uri, name.replace(Regex("[\\p{Cntrl}/\\\\]"), "_").takeLast(120), r.getType(uri) ?: "application/octet-stream", size)
-    } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null }
+    } catch (_: RuntimeException) { null } // whatever goes wrong in the other app
 }
 
 suspend fun upload(c: Context, desk: Desk, space: String, channel: String, g: Given): Attachment = withContext(Dispatchers.IO) {
     val big = OrderError(tr("A file can be 25 MB at most.", "ไฟล์ใหญ่ได้ไม่เกิน 25 MB"))
     if (g.size > MOST) throw big
-    val bytes = c.contentResolver.openInputStream(g.uri)?.use { input -> val out = ByteArrayOutputStream(); val part = ByteArray(64 * 1024); while (true) { val n = input.read(part); if (n < 0) break; out.write(part, 0, n); if (out.size() > MOST) throw big }; out.toByteArray() } ?: throw OrderError(tr("Could not read this file.", "อ่านไฟล์นี้ไม่ได้"))
+    val lost = OrderError(tr("Could not read this file.", "อ่านไฟล์นี้ไม่ได้"))
+    val bytes = try { c.contentResolver.openInputStream(g.uri)?.use { input -> val out = ByteArrayOutputStream(); val part = ByteArray(64 * 1024); while (true) { val n = input.read(part); if (n < 0) break; out.write(part, 0, n); if (out.size() > MOST) throw big }; out.toByteArray() } } catch (_: java.io.IOException) { null } catch (_: SecurityException) { null } ?: throw lost
     desk.relay.upload(space, channel, g.name, g.mime, bytes)
 }
 

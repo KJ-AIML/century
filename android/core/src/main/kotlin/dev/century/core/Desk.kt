@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -128,7 +129,8 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
             // Cards, issues and channels are not announced, and an older relay announces nothing.
             scope.launch { while (isActive) { refresh(); delay(p.sync) } },
             // A post is mostly a sign of more: a card moved, a request closed.
-            scope.launch { if (p == Pace.Quiet) link.changes.collectLatest { delay(3_000); refresh(); link.computers.value.forEach { board(it.deviceId) } } },
+            // The first one counts at once; in a busy channel the rest are taken together, and never put off for good.
+            scope.launch { if (p == Pace.Quiet) link.changes.conflate().collect { delay(1_000); refresh(); coroutineScope { link.computers.value.forEach { launch { board(it.deviceId) } } }; delay(5_000) } },
             scope.launch { var last = _state.value.kept; while (isActive) { delay(2_000); val k = _state.value.kept; if (k !== last) { last = k; keep() } } },
         )
     }

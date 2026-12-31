@@ -46,7 +46,7 @@ private fun word(k: AlertKind) = when (k) { AlertKind.Ask -> tr("Questions and p
             if (!app.secure()) app.notice = tr("Set a screen lock on the phone first.", "ตั้งล็อกหน้าจอของมือถือก่อน")
             else window?.confirm(if (app.lock) tr("Turn the lock off", "ปิดล็อกแอป") else tr("Turn the lock on", "เปิดล็อกแอป")) { ok -> if (ok) app.lock(!app.lock) }
         }
-        flip(tr("Hide what is said", "ซ่อนเนื้อหา"), if (app.lock) tr("On while the app is locked", "เปิดเสมอเมื่อล็อกแอป") else tr("Notifications and widgets say who, never what", "แจ้งเตือนและวิดเจ็ตบอกแค่ว่าใคร ไม่แสดงข้อความ"), "eye-off", r.hide || app.lock) { if (!app.lock) put(r.copy(hide = !r.hide)) }
+        flip(tr("Hide what is said", "ซ่อนเนื้อหา"), (if (app.lock) tr("Always on with the lock. ", "เปิดเสมอเมื่อล็อกแอป ") else "") + tr("Notifications and widgets say who, never what. The plan widget still shows what is left.", "แจ้งเตือนและวิดเจ็ตบอกแค่ว่าใคร ไม่แสดงข้อความ ส่วนวิดเจ็ตโควตายังแสดงว่าเหลือเท่าไร"), "eye-off", r.hide || app.lock) { if (!app.lock) put(r.copy(hide = !r.hide)) }
     }
     var catch by remember { mutableStateOf(app.vault.catchup) }
     Head(tr("When you come back", "เมื่อกลับมา"))

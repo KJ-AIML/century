@@ -6,6 +6,7 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -18,7 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.century.app.ui.*
 
 /** What each window of the app has: its look, its link to the relay while it is shown, and the lock. */
@@ -58,10 +61,18 @@ abstract class Window : ComponentActivity() {
 
 @Composable fun LockPage() {
     val app = App.me; val window = LocalContext.current as? Window
-    fun open() { window?.confirm(tr("Open Century", "เปิด Century")) { ok -> if (ok) app.unlock() } }
-    LaunchedEffect(Unit) { open() }
+    var secure by remember { mutableStateOf(app.secure()) }
+    LifecycleResumeEffect(Unit) { secure = app.secure(); onPauseOrDispose {} }
+    fun open() { if (app.secure()) window?.confirm(tr("Open Century", "เปิด Century")) { ok -> if (ok) app.unlock() } }
+    LaunchedEffect(secure) { open() }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Logo(72.dp); Spacer(Modifier.height(20.dp)); Txt(tr("Century is locked", "Century ล็อกอยู่"), Type.title); Spacer(Modifier.height(20.dp))
-        Btn(tr("Unlock", "ปลดล็อก"), look = Look.Primary, icon = "key") { open() }
+        if (secure) Btn(tr("Unlock", "ปลดล็อก"), look = Look.Primary, icon = "key") { open() }
+        else {
+            // The phone's own lock was taken off after this one was turned on: it does not open without either.
+            Txt(tr("This phone has no screen lock now. Set one to open Century, or sign out and enter the relay password again.", "มือถือเครื่องนี้ไม่มีล็อกหน้าจอแล้ว ตั้งใหม่เพื่อเปิด Century หรือออกแล้วใส่รหัส relay อีกครั้ง"), Type.body, c.fgMuted, Modifier.widthIn(max = 360.dp), align = TextAlign.Center); Spacer(Modifier.height(20.dp))
+            Btn(tr("Set a screen lock", "ตั้งล็อกหน้าจอ"), look = Look.Primary, icon = "shield") { window?.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }; Spacer(Modifier.height(10.dp))
+            Btn(tr("Sign out of this relay", "ออกจาก relay นี้"), look = Look.No, icon = "leave") { app.signOut() }
+        }
     }
 }
