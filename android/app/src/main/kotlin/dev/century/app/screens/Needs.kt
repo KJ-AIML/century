@@ -59,7 +59,7 @@ private fun DeskState.where(n: Need) = listOfNotNull(kept.details[n.spaceId]?.le
     }
 }
 
-private fun picked(q: Question, picks: List<String>, other: String = ""): Pair<String, Map<String, JsonElement>> {
+internal fun picked(q: Question, picks: List<String>, other: String = ""): Pair<String, Map<String, JsonElement>> {
     val given = (picks + other.trim()).filter { it.isNotEmpty() }
     val key = q.question
     return given.joinToString(", ") to buildMap {
@@ -72,7 +72,7 @@ private fun picked(q: Question, picks: List<String>, other: String = ""): Pair<S
 /** A short question is answered where it stands. Everything that allows something is opened first. */
 @Composable fun Quick(n: Need) {
     val desk = desk; val nav = nav; val act = rememberAct()
-    val q = n.spec.questions.singleOrNull()?.takeIf { n.spec.kind == "question" && !it.multiSelect && it.options.size <= 3 && it.options.all { o -> o.label.length <= 24 } }
+    val q = n.quick
     Acts {
         if (q != null) q.options.forEach { o -> Btn(o.label, Modifier.weight(1f), small = true, enabled = act.busy == null || act.busy == o.label, busy = act.busy == o.label) { val (label, answer) = picked(q, listOf(o.label)); act.go(o.label) { desk.answer(n, label, answer) } } }
         else Btn(if (n.spec.kind == "question") tr("Answer", "ตอบ") else tr("Review", "ดูแล้วตอบ"), Modifier.weight(1f), small = true) { nav.open(Go.Ask(n.id)) }
@@ -88,6 +88,7 @@ private fun picked(q: Question, picks: List<String>, other: String = ""): Pair<S
     val n = now ?: last
     Column(Modifier.fillMaxSize()) {
         Top(n?.let { kindOf(it).word } ?: tr("Request", "คำขอ"), n?.let { s.where(it) }.orEmpty(), { nav.back() }) { if (n != null && n.channelId.isNotEmpty()) IconBtn("chat", tr("Open the conversation", "เปิดบทสนทนา")) { nav.open(Go.Channel(n.spaceId, n.channelId)) } }
+        if (n == null && !s.loaded && !s.offline) { Bones(); return }
         if (n == null) { Empty("check", tr("This request is closed", "คำขอนี้ปิดไปแล้ว"), tr("It was answered, or the agent moved on.", "มีคนตอบแล้ว หรือเอเจนต์ทำต่อไปแล้ว")); return }
         val open = now != null
         when {

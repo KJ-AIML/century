@@ -6,17 +6,25 @@ import android.net.Network
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.century.app.ui.Mood
+import dev.century.app.ui.everyone
 import dev.century.app.ui.thai
 import dev.century.core.Desk
 import dev.century.core.OrderError
+import dev.century.core.Pace
 import dev.century.core.Relay
 import dev.century.core.RelayError
 import dev.century.core.Shelves
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -27,21 +35,40 @@ class App : Application() {
     var theme by mutableStateOf("auto"); private set
     /** One short sentence at the bottom of the screen. */
     var notice by mutableStateOf<String?>(null)
-    private var front = false
+    /** Windows on the screen: the app itself, and the sheet another app shares to. */
+    private var windows = 0
+    private val front get() = windows > 0
+    @Volatile private var service = false
+    @Volatile private var looks = 0
+    private val opened = CompletableDeferred<Unit>()
+    private var watch: Job? = null
+    /** Where a notification or widget wants to go. */
+    var target by mutableStateOf<Target?>(null)
+    /** Set when the owner comes back after a long time. */
+    var away by mutableStateOf<Go.Catchup?>(null)
+    var lock by mutableStateOf(false); private set
+    var rules by mutableStateOf(Rules()); private set
+    fun set(r: Rules) { rules = r; vault.rules = r }
+    var locked by mutableStateOf(false); private set
+    private var hiddenAt = 0L
 
     override fun onCreate() {
         super.onCreate()
         me = this
         theme = vault.theme
         language(vault.language)
+        Notices.channels(this)
+        rules = vault.rules
+        lock = vault.lock; locked = lock && secure()
         scope.launch(Dispatchers.IO) {
             val relay = vault.relay()
             shelves.keepOnly(if (relay != null) vault.signInId else null)
             val d = relay?.let(::desk)
-            withContext(Dispatchers.Main) { desk = d; open = true; if (front) d?.front(true) }
+            withContext(Dispatchers.Main) { desk = d; open = true; d?.let(::follow); pace(); opened.complete(Unit); if (front) Notices.listen(this@App) }
+            forgetOpened(this@App)
         }
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { if (front) desk?.hurry() }
+            override fun onAvailable(network: Network) { if (front || service) desk?.hurry() }
         })
     }
 
@@ -53,9 +80,41 @@ class App : Application() {
 
     /** The app is on the screen: only then is it connected. */
     fun front(on: Boolean) {
-        front = on
-        desk?.front(on)
+        val was = front
+        windows = (windows + if (on) 1 else -1).coerceAtLeast(0)
+        if (was == front) return
+        val now = System.currentTimeMillis(); val tick = android.os.SystemClock.elapsedRealtime()
+        if (front) {
+            // A short look at another app does not lock.
+            if (lock && hiddenAt > 0 && tick - hiddenAt > 60_000 && secure()) locked = true
+            val left = vault.leftAt
+            if (vault.catchup && left > 0 && now - left > AWAY && target == null) away = Go.Catchup(left, now, vault.leftOn)
+            Notices.listen(this)
+        } else {
+            hiddenAt = tick; vault.leftAt = now
+            desk?.state?.value?.takeIf { it.loaded }?.let { s -> vault.leftOn = s.everyone().filter { it.mood != Mood.Off }.map { it.id } }
+        }
+        pace()
     }
+    private fun pace() { desk?.pace(if (front) Pace.Front else if (service || looks > 0) Pace.Quiet else Pace.Off) }
+    fun serving(on: Boolean) { service = on; pace() }
+    /** The desk once it is known whether somebody is signed in. */
+    suspend fun ready(): Desk? { opened.await(); return desk }
+    /** One look at the relay with the app off the screen. */
+    suspend fun look() {
+        val d = ready() ?: return
+        looks++; pace()
+        try { withTimeoutOrNull(25_000) { d.state.first { it.loaded }; delay(6_000); Notices.update(this@App, d.state.value, front); Widgets.plan(this@App, d); Widgets.update(this@App, d.state.value) } } finally { looks--; pace() }
+    }
+    /** Tells and draws what changes, for as long as this sign-in lasts. */
+    private fun follow(d: Desk) {
+        watch?.cancel()
+        watch = scope.launch { d.state.collect { s -> Notices.update(this@App, s, front); Widgets.update(this@App, s); Widgets.plan(this@App, d); delay(700) } }
+    }
+
+    fun secure() = getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
+    fun unlock() { locked = false }
+    fun lock(on: Boolean) { vault.lock = on; lock = on; Widgets.draw(this) }
 
     private val shelves by lazy { Shelves(filesDir) }
     private fun desk(relay: Relay) = Desk(relay, shelves.of(vault.signInId), scope)
@@ -69,7 +128,7 @@ class App : Application() {
             vault.signIn(relay.url.toString(), password, relay.me.name)
             val d = desk(vault.relay() ?: relay)
             shelves.keepOnly(vault.signInId)
-            withContext(Dispatchers.Main) { desk = d; if (front) d.front(true) }
+            withContext(Dispatchers.Main) { desk = d; follow(d); pace(); Notices.listen(this@App) }
         }
     }
 
@@ -77,11 +136,13 @@ class App : Application() {
     fun signOut() {
         val old = desk
         open = false
-        desk = null
-        scope.launch(Dispatchers.IO) { old?.close(); vault.signOut(); shelves.keepOnly(null); withContext(Dispatchers.Main) { open = true } }
+        desk = null; watch?.cancel(); away = null; target = null
+        lock(false); locked = false
+        Notices.listen(this, false); Notices.clear(this); Widgets.draw(this)
+        scope.launch(Dispatchers.IO) { old?.close(); vault.signOut(); forgetOpened(this@App); shelves.keepOnly(null); withContext(Dispatchers.Main) { open = true } }
     }
 
-    companion object { lateinit var me: App; private set }
+    companion object { lateinit var me: App; private set; private const val AWAY = 4 * 3_600_000L }
 }
 
 /** An error in the app's language. What another computer said and is not known here stays as it is. */

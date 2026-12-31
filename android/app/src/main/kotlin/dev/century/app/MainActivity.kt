@@ -1,31 +1,24 @@
 package dev.century.app
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.LaunchedEffect
-import dev.century.app.ui.CenturyTheme
-import dev.century.app.ui.themes
+import kotlinx.serialization.json.Json
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Window() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            val app = App.me
-            val colors = themes[if (app.theme == "auto") { if (isSystemInDarkTheme()) "dark" else "light" } else app.theme] ?: themes.getValue("dark")
-            LaunchedEffect(colors) {
-                val none = android.graphics.Color.TRANSPARENT
-                val bars = if (colors.dark) SystemBarStyle.dark(none) else SystemBarStyle.light(none, none)
-                enableEdgeToEdge(bars, bars)
-            }
-            CenturyTheme(colors) { Root(app) }
-        }
+        if (savedInstanceState == null) go(intent)
+        show { Root(App.me) }
     }
-    override fun onStart() { super.onStart(); App.me.front(true) }
-    override fun onStop() { App.me.front(false); super.onStop() }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); go(intent) }
+    /** A notification or a widget opens its page. It only shows something: nothing is done by it. */
+    private fun go(intent: Intent) {
+        val app = App.me
+        val page = intent.getStringExtra(PAGE)?.let { runCatching { Json.decodeFromString<Go>(it) }.getOrNull() }
+        val tab = intent.getStringExtra(TAB)?.let { t -> Tab.entries.firstOrNull { it.name == t } }
+        if (page != null || tab != null) app.target = Target(tab, page)
+    }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); App.me.language(App.me.vault.language) }
 }
+data class Target(val tab: Tab?, val page: Go?)

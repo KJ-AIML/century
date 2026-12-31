@@ -32,6 +32,7 @@ import dev.century.core.DeskState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -59,6 +60,7 @@ import kotlinx.serialization.json.Json
     @Serializable data class File(val space: String, val path: String) : Go
     @Serializable data class Memory(val space: String) : Go
     @Serializable data class People(val space: String) : Go
+    @Serializable data class Catchup(val since: Long, val until: Long, val on: List<String> = emptyList()) : Go
 }
 
 enum class Tab(val icon: String) { Spaces("stack"), Needs("inbox"), Board("board"), Agents("people"), You("user") }
@@ -69,9 +71,15 @@ class Nav(tab: Tab = Tab.Spaces, pages: List<Go> = emptyList()) {
     /** The Space whose board is shown. Empty: all. */
     var place by mutableStateOf("")
     val pages: SnapshotStateList<Go> = mutableStateListOf<Go>().apply { addAll(pages) }
-    fun go(tab: Tab) { pages.clear(); this.tab = tab }
-    fun open(page: Go) { if (pages.lastOrNull() != page) pages += page }
-    fun back() { pages.removeLastOrNull() }
+    /** What is pulled over a channel: 1 the list of channels, -1 who is in it, 0 nothing. */
+    var side by mutableIntStateOf(0)
+    fun go(tab: Tab) { side = 0; pages.clear(); this.tab = tab }
+    fun open(page: Go) {
+        // From one channel to the next: back still goes to the list.
+        if (side != 0 && page is Go.Channel && pages.lastOrNull() is Go.Channel) pages[pages.lastIndex] = page else if (pages.lastOrNull() != page) pages += page
+        side = 0
+    }
+    fun back() { side = 0; pages.removeLastOrNull() }
     companion object {
         @Serializable private data class Kept(val tab: Int, val pages: List<Go>)
         val saver = Saver<Nav, String>({ Json.encodeToString(Kept(it.tab.ordinal, it.pages.toList())) }, { s -> runCatching { Json.decodeFromString<Kept>(s) }.getOrNull()?.let { Nav(Tab.entries[it.tab], it.pages) } ?: Nav() })
@@ -81,6 +89,8 @@ class Nav(tab: Tab = Tab.Spaces, pages: List<Go> = emptyList()) {
 val LocalNav = staticCompositionLocalOf<Nav> { error("No Nav") }
 val LocalDesk = staticCompositionLocalOf<Desk> { error("No Desk") }
 val LocalState = compositionLocalOf<DeskState> { error("No state") }
+/** Two panes: the list is next to what is open. */
+val LocalWide = compositionLocalOf { false }
 val nav: Nav @Composable get() = LocalNav.current
 val desk: Desk @Composable get() = LocalDesk.current
 val state: DeskState @Composable get() = LocalState.current
@@ -110,7 +120,7 @@ class Loaded<T>(val value: T?, val error: String?, val again: () -> Unit)
     if (d != null) CompositionLocalProvider(LocalDesk provides d) {
         val s by d.state.collectAsStateWithLifecycle()
         val nav = rememberSaveable(saver = Nav.saver) { Nav() }
-        CompositionLocalProvider(LocalState provides s, LocalNav provides nav) { Home() }
+        CompositionLocalProvider(LocalState provides s, LocalNav provides nav) { if (app.locked) LockPage() else { Arrive(app, s); Home() } }
     } else if (app.open) Connect()
     val note = app.notice
     if (note != null) {
@@ -120,6 +130,21 @@ class Loaded<T>(val value: T?, val error: String?, val again: () -> Unit)
     }
 }
 
+/** Goes where a notification points, asks once whether to notify, and says what happened after a long time away. */
+@Composable private fun Arrive(app: App, s: DeskState) {
+    val nav = nav; val now by rememberUpdatedState(s)
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { Notices.listen(app) }
+    LaunchedEffect(Unit) { if (!app.vault.asked) { app.vault.asked = true; if (android.os.Build.VERSION.SDK_INT >= 33 && !Notices.allowed(app)) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else Notices.listen(app) } }
+    LaunchedEffect(app.target) { app.target?.let { t -> t.tab?.let(nav::go); t.page?.let(nav::open); app.target = null } }
+    LaunchedEffect(Unit) { snapshotFlow { app.away }.collect { a ->
+        if (a == null) return@collect
+        val at = nav.tab to nav.pages.toList(); app.away = null
+        // Only while nothing was opened yet: it never pulls the owner away from something.
+        val news = kotlinx.coroutines.withTimeoutOrNull(12_000) { snapshotFlow { now }.first { it.loaded }; delay(1_500); snapshotFlow { now }.first { it.news(a.since) } }
+        if (news != null && nav.tab to nav.pages.toList() == at) nav.open(a)
+    } }
+}
+
 @Composable private fun Home() = BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth
     val nav = nav
@@ -127,16 +152,16 @@ class Loaded<T>(val value: T?, val error: String?, val again: () -> Unit)
     val holder = rememberSaveableStateHolder()
     val top = nav.pages.lastOrNull()
     LaunchedEffect(top, nav.tab) { focus.clearFocus() }
-    BackHandler(top != null || nav.tab != Tab.Spaces) { if (top != null) nav.back() else nav.go(Tab.Spaces) }
+    BackHandler(top != null || nav.tab != Tab.Spaces) { if (nav.side != 0) nav.side = 0 else if (top != null) nav.back() else nav.go(Tab.Spaces) }
     val root: @Composable () -> Unit = { holder.SaveableStateProvider("tab-${nav.tab}") { Main(nav.tab) } }
     val page: @Composable (Go) -> Unit = { p -> holder.SaveableStateProvider("page-${nav.pages.size}-$p") { Show(p) } }
-    if (wide >= 720.dp) Row {
+    CompositionLocalProvider(LocalWide provides (wide >= 720.dp)) { if (wide >= 720.dp) Row {
         // A tablet or an unfolded phone: the list stays next to what is open.
         Rail()
         Box(Modifier.width(if (wide >= 1000.dp) 420.dp else 356.dp).fillMaxHeight()) { root() }
         Box(Modifier.fillMaxHeight().width(1.dp).background(c.borderSubtle))
         Box(Modifier.weight(1f).fillMaxHeight()) { if (top != null) page(top) else Empty("open", tr("Nothing open", "ยังไม่ได้เปิดอะไร"), tr("Choose something on the left.", "เลือกจากรายการด้านซ้าย")) }
-    } else if (top != null) page(top) else Column { Box(Modifier.weight(1f)) { root() }; Bottom() }
+    } else if (top != null) page(top) else Column { Box(Modifier.weight(1f)) { root() }; Bottom() } }
 }
 
 @Composable private fun Main(tab: Tab) = when (tab) {
@@ -168,6 +193,7 @@ class Loaded<T>(val value: T?, val error: String?, val again: () -> Unit)
     is Go.File -> FilePage(p.space, p.path)
     is Go.Memory -> MemoryPage(p.space)
     is Go.People -> PeoplePage(p.space)
+    is Go.Catchup -> CatchupPage(p.since, p.until, p.on)
 }
 
 @Composable private fun Stop(t: Tab, modifier: Modifier) {

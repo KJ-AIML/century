@@ -83,6 +83,8 @@ data class DeskState(
     fun computerOf(agent: String): String? = boards.entries.firstOrNull { (_, b) -> b.agents.any { it.id == agent } }?.key
     private companion object { val YOU = Regex("@you\\b", RegexOption.IGNORE_CASE) }
 }
+/** How closely the relay is followed. Quiet: for notifications, with the app off the screen; it spares the battery. */
+enum class Pace(internal val board: Long, internal val sync: Long) { Off(0, 0), Quiet(120_000, 120_000), Front(6_000, 15_000) }
 data class Unread(val posts: Int, val named: Int)
 
 /** Everything the phone shows of one relay, kept up to date while it is started. */
@@ -100,26 +102,33 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
     private val refreshing = Mutex()
     private var jobs: List<Job> = emptyList()
 
-    @Volatile private var front = false
+    @Volatile private var pace = Pace.Off
+    private var running = Pace.Off
     private val turn = Mutex()
     /** The app came to the screen or left it. In a quick row of these the last one counts. */
-    fun front(on: Boolean): Job { front = on; return scope.launch { turn.withLock { if (front) start() else stop() } } }
+    fun pace(p: Pace): Job { pace = p; return scope.launch { turn.withLock { if (pace == Pace.Off) stop() else start(pace) } } }
+    fun front(on: Boolean): Job = pace(if (on) Pace.Front else Pace.Off)
 
     /** Ends everything of this sign-in and waits for it. After this nothing is sent or kept. */
-    suspend fun close() { front = false; life.cancelAndJoin(); link.stop() }
+    suspend fun close() { pace = Pace.Off; life.cancelAndJoin(); link.stop() }
 
-    @Synchronized fun start() {
-        if (!life.isActive || jobs.any { it.isActive }) return
+    @Synchronized fun start(p: Pace = Pace.Front) {
+        if (!life.isActive || running == p && jobs.any { it.isActive }) return
+        // Another pace: the link stays as it is.
+        if (jobs.isNotEmpty()) { jobs.forEach { it.cancel() }; keep() }
+        running = p
         link.start()
         jobs = listOf(
             scope.launch { link.state.collect { s -> _state.update { it.copy(link = s) }; if (s == LinkState.On) { launch { refresh() } } } },
             scope.launch { link.changes.collect { c -> launch { heard(c) } } },
             scope.launch { link.computers.collectLatest { list ->
                 _state.update { s -> s.copy(computers = list, boards = s.boards.filterKeys { id -> list.any { it.deviceId == id } }) }
-                while (isActive) { coroutineScope { list.forEach { launch { board(it.deviceId) } } }; delay(BOARD_EVERY) }
+                while (isActive) { coroutineScope { list.forEach { launch { board(it.deviceId) } } }; delay(p.board) }
             } },
             // Cards, issues and channels are not announced, and an older relay announces nothing.
-            scope.launch { while (isActive) { refresh(); delay(SYNC_EVERY) } },
+            scope.launch { while (isActive) { refresh(); delay(p.sync) } },
+            // A post is mostly a sign of more: a card moved, a request closed.
+            scope.launch { if (p == Pace.Quiet) link.changes.collectLatest { delay(3_000); refresh(); link.computers.value.forEach { board(it.deviceId) } } },
             scope.launch { var last = _state.value.kept; while (isActive) { delay(2_000); val k = _state.value.kept; if (k !== last) { last = k; keep() } } },
         )
     }
@@ -218,7 +227,8 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
     fun say(space: String, channel: String, body: String, recipient: String? = null, replyTo: String? = null, kind: String = if (recipient != null) "question" else "note", files: List<Attachment> = emptyList(), quoteOf: String? = null): Job {
         val post = NewPost(UUID.randomUUID().toString(), body, kind, relay.me.id, relay.me.name, recipient, replyTo, quoteOf, attachments = files.ifEmpty { null })
         kept { it.copy(outbox = it.outbox + Pending(space, channel, post, now())) }
-        return scope.launch { flush() }
+        // Written down first: Android can end the app at any moment.
+        return scope.launch { keep(); flush() }
     }
 
     fun again(id: String): Job { kept { k -> k.copy(outbox = k.outbox.map { if (it.post.id == id) it.copy(error = "") else it }) }; return scope.launch { flush() } }
@@ -262,11 +272,11 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
      * Answers a request: on its computer when that is connected, else by a post its computer reads later.
      * A post never allows anything ([Need.takes]), and a command is only ever run by [run].
      */
-    suspend fun answer(need: Need, label: String, answer: Map<String, JsonElement>) {
+    suspend fun answer(need: Need, label: String, answer: Map<String, JsonElement>): Job? {
         if (!need.takes(answer)) throw OrderError("That computer is not connected.")
-        if (need.computer.isNotEmpty()) { order(need.computer, "prompt.answer", "promptId" to JsonPrimitive(need.id), *answer.toList().toTypedArray()); return }
+        if (need.computer.isNotEmpty()) { order(need.computer, "prompt.answer", "promptId" to JsonPrimitive(need.id), *answer.toList().toTypedArray()); return null }
         if (need.channelId.isEmpty()) throw OrderError("That computer is not connected.")
-        say(need.spaceId, need.channelId, answerBody(need.id, label, answer, relay.me.name), kind = "note")
+        return say(need.spaceId, need.channelId, answerBody(need.id, label, answer, relay.me.name), kind = "note")
     }
 
     /** Runs the command that was shown, in the folder that was shown, on the agent's own computer. */
@@ -283,5 +293,5 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
         return done
     }
 
-    private companion object { const val KEEP = 200; const val BOARD_EVERY = 6_000L; const val SYNC_EVERY = 15_000L }
+    private companion object { const val KEEP = 200 }
 }

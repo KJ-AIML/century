@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.century.app.*
 import dev.century.app.ui.*
+import dev.century.core.AlertKind
 import dev.century.core.LinkState
 
 fun themeWord(t: String) = when (t) { "dark" -> tr("Black", "ดำ"); "graphite" -> tr("Graphite", "เทาเข้ม"); "light" -> tr("Light", "สว่าง"); else -> tr("As the phone", "ตามมือถือ") }
@@ -27,7 +28,7 @@ fun languageWord(l: String) = when (l) { "th" -> "ไทย"; "en" -> "English";
                 Item(tr("Computers", "คอมพิวเตอร์"), s.boards.values.joinToString(", ") { it.computer }.ifEmpty { tr("None takes orders now", "ยังไม่มีเครื่องที่รับคำสั่ง") }, { Sq("monitor") }, { nav.open(Go.Computers) })
             }
             Head(tr("This app", "แอปนี้"))
-            Panel { Item(tr("Settings", "ตั้งค่า"), tr("Theme, language and relay", "ธีม ภาษา และ relay"), { Sq("settings") }, { nav.open(Go.Settings) }) }
+            Panel { Item(tr("Settings", "ตั้งค่า"), tr("Notifications, lock, theme and language", "แจ้งเตือน ล็อกแอป ธีม และภาษา"), { Sq("settings") }, { nav.open(Go.Settings) }) }
         }
     }
 }
@@ -39,6 +40,7 @@ fun languageWord(l: String) = when (l) { "th" -> "ไทย"; "en" -> "English";
     Column(Modifier.fillMaxSize()) {
         Top(tr("Settings", "ตั้งค่า"), "", { nav.back() }); Offline()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp).navigationBarsPadding()) {
+            NoticeSettings { sheet = it }
             Head(tr("Relay", "Relay"))
             Panel {
                 Item(desk.relay.url.host, tr(many(s.kept.spaces.size, "Space"), "${s.kept.spaces.size} Space"), { Sq("cloud") })
@@ -53,6 +55,8 @@ fun languageWord(l: String) = when (l) { "th" -> "ไทย"; "en" -> "English";
     when (sheet) {
         "theme" -> Sheet({ sheet = "" }) { for (t in listOf("auto", "dark", "graphite", "light")) MenuRow(themeWord(t), on = app.theme == t) { app.pick(t); sheet = "" } }
         "language" -> Sheet({ sheet = "" }) { for (l in listOf("auto", "th", "en")) MenuRow(languageWord(l), on = language == l) { app.language(l); language = l; sheet = "" } }
+        "Ask", "Named", "Check" -> KindSheet(AlertKind.valueOf(sheet)) { sheet = "" }
+        "quiet" -> QuietSheet { sheet = "" }
         "out" -> Sheet({ sheet = "" }) {
             Txt(tr("Sign out?", "ออกจาก relay ไหม"), Type.head)
             Txt(tr("The password and the conversations kept on this phone are removed. Nothing changes on your computers.", "รหัสและข้อความที่เก็บในมือถือเครื่องนี้จะถูกลบ บนคอมไม่มีอะไรเปลี่ยน"), color = c.fgSoft, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))

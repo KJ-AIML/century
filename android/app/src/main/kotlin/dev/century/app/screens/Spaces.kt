@@ -29,10 +29,10 @@ import dev.century.core.Unread
 
 private fun DeskState.unreadIn(d: SpaceDetail): Unread = d.channels.filter { it.kind == "chat" && !it.archived }.map { unread(it.id) }.let { l -> Unread(l.sumOf { it.posts }, l.sumOf { it.named }) }
 
-@Composable fun Spaces() {
+@Composable fun Spaces(first: String = "") {
     val s = state
     val rows = s.kept.spaces
-    var at by rememberSaveable { mutableStateOf("") }
+    var at by rememberSaveable { mutableStateOf(first) }
     val space = rows.firstOrNull { it.id == at } ?: rows.firstOrNull()
     if (space == null) {
         Column { Top("Space"); Offline(); if (!s.loaded && !s.offline) Bones() else Empty("stack", tr("No Spaces yet", "ยังไม่มี Space"), tr("Make a Space in Century on a computer that uses this relay. It appears here by itself.", "สร้าง Space ใน Century บนคอมที่ใช้ relay นี้ แล้วจะขึ้นที่นี่เอง")) }

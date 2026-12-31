@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -178,7 +179,7 @@ private val EYES = Color(0xFF141518)
     }
 }
 
-@Composable fun Switch(on: Boolean) = Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(if (on) c.accent else c.borderStrong).padding(6.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) { Dot(if (on) c.onAccent else c.fgSoft, 20.dp) }
+@Composable fun Switch(on: Boolean) = Box(Modifier.semantics { stateDescription = if (on) tr("On", "เปิด") else tr("Off", "ปิด") }.size(52.dp, 32.dp).clip(CircleShape).background(if (on) c.accent else c.borderStrong).padding(6.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) { Dot(if (on) c.onAccent else c.fgSoft, 20.dp) }
 
 @Composable fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, lines: Int = 1, bad: Boolean = false, mono: Boolean = false,
     keys: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default, look: VisualTransformation = VisualTransformation.None, end: (@Composable () -> Unit)? = null) {

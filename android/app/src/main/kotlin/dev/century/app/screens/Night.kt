@@ -142,7 +142,7 @@ private fun daysWord(d: Int) = when (d) { 127 -> tr("Every day", "ทุกว�
 private fun ago2(at: Long) = if (at <= 0) "" else if (LocalDate.now() == java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()) tr("today at ${clock(at)}", "วันนี้ ${clock(at)}") else tr("${date(at)} at ${clock(at)}", "${date(at)} ${clock(at)}")
 
 /** Hours and minutes with large steps, for a thumb. */
-@Composable private fun Time(min: Int, set: (Int) -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+@Composable fun Time(min: Int, set: (Int) -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
     @Composable fun part(text: String, step: Int, up: String, down: String) = Column(horizontalAlignment = Alignment.CenterHorizontally) { IconBtn("up", up) { set((min + step) % 1440) }; Txt(text, Type.title); IconBtn("down", down) { set((min - step + 1440) % 1440) } }
     part("%02d".format(min / 60), 60, tr("One hour later", "เพิ่มหนึ่งชั่วโมง"), tr("One hour earlier", "ลดหนึ่งชั่วโมง")); Txt(":", Type.title); part("%02d".format(min % 60), 5, tr("Five minutes later", "เพิ่มห้านาที"), tr("Five minutes earlier", "ลดห้านาที"))
 }

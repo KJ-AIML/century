@@ -7,6 +7,20 @@ import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,7 +89,55 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
     return out.asReversed()
 }
 
+/**
+ * A channel. On a phone it can be pulled aside: to the right for the list of channels, to the left for who
+ * is in it. The buttons at the top do the same.
+ */
 @Composable fun Conversation(space: String, id: String) {
+    if (LocalWide.current) { Talk(space, id); return }
+    val nav = nav; val focus = LocalFocusManager.current
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val far = maxWidth - 64.dp; val open = with(LocalDensity.current) { far.toPx() }
+        var x by remember { mutableFloatStateOf(0f) }
+        var speed by remember { mutableFloatStateOf(0f) }; var turn by remember { mutableIntStateOf(0) }
+        LaunchedEffect(nav.side, turn, open) { if (nav.side != 0) focus.clearFocus(); val v = speed; speed = 0f; animate(x, nav.side * open, v) { at, _ -> x = at } }
+        val side by remember { derivedStateOf { if (x > 0.5f) 1 else if (x < -0.5f) -1 else 0 } }
+        val drag = rememberDraggableState { d -> x = (x + d).coerceIn(if (nav.side > 0) 0f else -open, if (nav.side < 0) 0f else open) }
+        Box(Modifier.fillMaxSize().draggable(drag, Orientation.Horizontal, onDragStopped = { v ->
+            speed = v
+            nav.side = if (v > 900) (if (nav.side < 0) 0 else 1) else if (v < -900) (if (nav.side > 0) 0 else -1) else if (x > open * .45f) 1 else if (x < -open * .45f) -1 else 0
+            turn++
+        })) {
+            if (side > 0) Box(Modifier.width(far).fillMaxHeight()) { Spaces(space) }
+            if (side < 0) Box(Modifier.align(Alignment.CenterEnd).width(far).fillMaxHeight()) { MembersPage(space, id, false) }
+            val line = c.borderStrong
+            Box(Modifier.fillMaxSize().offset { IntOffset(x.roundToInt(), 0) }.background(c.bgCanvas).drawWithContent { drawContent(); if (side != 0) drawRect(line, androidx.compose.ui.geometry.Offset(if (side > 0) 0f else size.width - 1.dp.toPx(), 0f), size.copy(width = 1.dp.toPx())) }) {
+                Talk(space, id)
+                if (nav.side != 0) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = tr("Back to the channel", "กลับไปที่ห้อง")) { nav.side = 0 })
+            }
+        }
+    }
+}
+
+/** Pulled to the left, a message is answered. */
+@Composable private fun Pulled(on: () -> Unit, content: @Composable () -> Unit) {
+    val far = with(LocalDensity.current) { 64.dp.toPx() }; val scope = rememberCoroutineScope(); val feel = LocalHapticFeedback.current; val act by rememberUpdatedState(on)
+    var x by remember { mutableFloatStateOf(0f) }
+    Box(Modifier.pointerInput(far) { awaitEachGesture {
+        val down = awaitFirstDown(false)
+        // To the right is not taken, so it pulls the whole channel.
+        val start = awaitHorizontalTouchSlopOrCancellation(down.id) { ch, over -> if (over < 0) { ch.consume(); x = over } } ?: return@awaitEachGesture
+        var felt = false
+        val whole = horizontalDrag(start.id) { ch -> x = (x + ch.positionChange().x).coerceIn(-far * 1.4f, 0f); ch.consume(); if (!felt && x <= -far) { felt = true; feel.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) } }
+        if (whole && x <= -far) act()
+        scope.launch { animate(x, 0f) { at, _ -> x = at } }
+    } }) {
+        if (x < -8f) Ico("corner", 20.dp, if (x <= -far) c.accentFg else c.fgMuted, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+        Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }) { content() }
+    }
+}
+
+@Composable private fun Talk(space: String, id: String) {
     val s = state; val desk = desk; val nav = nav
     val d = s.kept.details[space]; val ch = d?.channels?.firstOrNull { it.id == id }
     val thread = s.kept.threads[id]
@@ -104,7 +166,7 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
         else LazyColumn(Modifier.weight(1f).fillMaxWidth(), scroll, PaddingValues(16.dp, 8.dp), reverseLayout = true) {
             items(list, { it.key }, { it::class }) { r -> when (r) {
                 is Row.Day -> Txt(date(r.at), Type.tiny, c.fgMuted, Modifier.fillMaxWidth().padding(vertical = 12.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-                is Row.Post -> Post(space, id, r, thread.shown) { chosen = r.m }
+                is Row.Post -> Pulled({ draft.reply = r.m }) { Post(space, id, r, thread.shown) { chosen = r.m } }
                 is Row.Mine -> Waiting(r.p)
             } }
             if (thread.older) item { Txt(tr("Reading older posts", "กำลังอ่านข้อความเก่า"), Type.small, c.fgMuted, Modifier.fillMaxWidth().padding(16.dp), align = androidx.compose.ui.text.style.TextAlign.Center) }
@@ -201,17 +263,17 @@ private fun decode(bytes: ByteArray, side: Int): ImageBitmap? {
             return
         }
     }
-    val shape = RoundedCornerShape(12.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(c.bgSurface).border(1.dp, c.borderSubtle, shape).padding(14.dp, 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Ico(if (picture) "image" else "file", 17.dp); Txt(a.name, Type.code, max = 1, modifier = Modifier.weight(1f)); Txt(size(a.size), Type.small, c.fgMuted) }
+    val shape = RoundedCornerShape(12.dp); val act = rememberAct(); val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().clip(shape).background(c.bgSurface).border(1.dp, c.borderSubtle, shape).clickable(act.busy == null, tr("Open the file", "เปิดไฟล์"), Role.Button) { act.go { openWith(context, desk, space, channel, a) } }.heightIn(min = 48.dp).padding(14.dp, 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { if (act.busy != null) androidx.compose.material3.CircularProgressIndicator(Modifier.size(17.dp), c.fgIcon, 2.dp) else Ico(if (picture) "image" else "file", 17.dp); Txt(a.name, Type.code, max = 1, modifier = Modifier.weight(1f)); Txt(size(a.size), Type.small, c.fgMuted) }
 }
 
 @Composable private fun Composer(space: String, id: String, name: String, here: List<Who>, draft: Draft, send: (String) -> Unit) {
     val desk = desk; val app = App.me; val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         // The upload goes on when the person leaves the page; the draft keeps it.
-        for (u in uris.take(8 - draft.files.size)) { draft.sending++; app.scope.launch(Dispatchers.IO) {
-            val done = runCatching { val (file, mime, bytes) = read(context, u); desk.relay.upload(space, id, file, mime, bytes) }
-            withContext(Dispatchers.Main) { draft.sending--; done.onSuccess { draft.files += it }.onFailure { app.notice = if (it is TooBig) tr("A file can be 25 MB at most.", "ไฟล์ใหญ่ได้ไม่เกิน 25 MB") else said(it) } }
+        for (u in uris.take(MOST_FILES - draft.files.size)) { draft.sending++; app.scope.launch(Dispatchers.IO) {
+            val done = runCatching { upload(context.applicationContext, desk, space, id, given(context, u) ?: throw OrderError("")) }
+            withContext(Dispatchers.Main) { draft.sending--; done.onSuccess { draft.files += it }.onFailure { app.notice = said(it) } }
         } }
     }
     val typed = draft.text
@@ -240,21 +302,12 @@ private fun decode(bytes: ByteArray, side: Int): ImageBitmap? {
     }
 }
 
-private class TooBig : Exception()
-private const val MOST = 25 * 1024 * 1024
-private fun read(context: android.content.Context, uri: Uri): Triple<String, String, ByteArray> {
-    val r = context.contentResolver
-    val name = r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "file"
-    val bytes = r.openInputStream(uri)?.use { input -> val out = java.io.ByteArrayOutputStream(); val part = ByteArray(64 * 1024); while (true) { val n = input.read(part); if (n < 0) break; out.write(part, 0, n); if (out.size() > MOST) throw TooBig() }; out.toByteArray() } ?: throw OrderError("")
-    return Triple(name, r.getType(uri) ?: "application/octet-stream", bytes)
-}
-
-@Composable fun MembersPage(space: String, channel: String) {
+@Composable fun MembersPage(space: String, channel: String, page: Boolean = true) {
     val s = state; val desk = desk; val nav = nav
     val list by produceState<List<MemberDevice>?>(null, channel) { value = desk.members(space, channel) }
     val all = remember(s.boards, s.kept.details, s.needs) { s.everyone().associateBy { it.id } }
     Column(Modifier.fillMaxSize()) {
-        Top("# " + (s.kept.details[space]?.channels?.firstOrNull { it.id == channel }?.name ?: ""), tr("Who is in this channel", "ใครอยู่ในห้องนี้"), { nav.back() })
+        Top("# " + (s.kept.details[space]?.channels?.firstOrNull { it.id == channel }?.name ?: ""), tr("Who is in this channel", "ใครอยู่ในห้องนี้"), if (page) ({ nav.back() }) else null)
         val devices = list
         if (devices == null) Bones() else Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp).navigationBarsPadding()) {
             for (d in devices) {

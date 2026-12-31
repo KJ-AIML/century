@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_needs">รอคุณ</string>
+    <string name="widget_needs_about">คำถามและงานที่รอคุณ</string>
+    <string name="widget_work">กำลังทำ</string>
+    <string name="widget_work_about">เอเจนต์ที่ทำงานอยู่ตอนนี้</string>
+    <string name="widget_plan">โควตาที่เหลือ</string>
+    <string name="widget_plan_about">โควตาที่เหลือน้อยที่สุด</string>
+</resources>

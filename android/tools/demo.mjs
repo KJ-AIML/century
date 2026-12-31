@@ -140,3 +140,10 @@ for (const m of [MAC, WIN]) {
     ws.onclose = () => setTimeout(open, 1000); }; open();
 }
 console.log(`READY ${url} password ${secret}`);
+// kill -USR1: something new happens, to see a notification.
+let news = 0;
+process.on("SIGUSR1", async () => { const n = news++ % 3;
+  if (n === 0) await ask("TVL", "general", "Kite", { kind: "question", ask: true, title: L("Put the light theme in this release?", "ใส่ธีมสว่างใน release นี้ไหม"), questions: [{ question: L("Put the light theme in this release?", "ใส่ธีมสว่างใน release นี้ไหม"), header: "", multiSelect: false, options: [{ label: L("Yes", "ใส่เลย"), description: "" }, { label: L("Next time", "รอบหน้า"), description: "" }] }] });
+  if (n === 1) await say("Century", "feedback", "Vega", L("@You the feedback is sorted into 4 groups", "@You จัดฟีดแบ็กเป็น 4 หัวข้อแล้ว"));
+  if (n === 2) await ask("Century", "general", "Jackal", { kind: "run", title: L("Build the release", "build เวอร์ชันสำหรับ release"), run: { command: "npm run secret-command", cwd: "C:\\repos" } });
+  console.log("NEWS " + n); });
