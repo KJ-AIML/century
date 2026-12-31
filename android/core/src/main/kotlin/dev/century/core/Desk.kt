@@ -55,8 +55,11 @@ class Shelves(private val dir: File) {
 
 /** One conversation as far as the phone has read it. */
 @Serializable data class Thread(val messages: List<Message> = emptyList(), val seq: Long = 0, val older: Boolean = false, val edits: Map<String, Edit> = emptyMap(), val editRev: Long = 0) {
-    /** With edits put in and deleted posts left out. */
-    val shown: List<Message> by lazy { messages.mapNotNull { m -> val e = edits[m.id]; if (e?.deletedAt != null) null else e?.body?.let { m.copy(body = it) } ?: m } }
+    private val kept: List<Message> by lazy { messages.mapNotNull { m -> val e = edits[m.id]; if (e?.deletedAt != null) null else e?.body?.let { m.copy(body = it) } ?: m } }
+    /** With edits put in; deleted posts and [choices] left out. */
+    val shown: List<Message> by lazy { kept.filter { it.sessionId != null || choiceOf(it.body) == null } }
+    /** The posts that only say who should take another post: a person's, never an agent's. */
+    val choices: List<Choice> by lazy { kept.filter { it.sessionId == null }.mapNotNull { choiceOf(it.body) } }
 }
 
 /** A post that is on its way. `error` empty: it goes by itself when the relay is reached. */
@@ -237,6 +240,20 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
         // Written down first: Android can end the app at any moment.
         return scope.launch { keep(); flush() }
     }
+
+    /** What the owner writes in a channel: it goes to whom it names, or as the channel's setting says. */
+    fun write(space: String, channel: String, text: String, agents: List<Hearer>, quoted: Message? = null, files: List<Attachment> = emptyList()): Job {
+        // An agent's question gets its answer.
+        if (quoted?.kind == "question" && quoted.sessionId != null) return say(space, channel, text, replyTo = quoted.id, kind = "reply", files = files)
+        val turns = _state.value.kept.details[space]?.channels?.firstOrNull { it.id == channel }?.turns
+        val to = reach(text, agents, turns, quoted)
+        // A quote wakes nobody, and computers refuse one with a line for its receivers (store/quotes.rs). So a
+        // reply that is for someone is a post of its own that starts with what it is about.
+        if (quoted != null && to is Reach.Nobody) return say(space, channel, text, quoteOf = quoted.id, kind = "note", files = files)
+        return say(space, channel, routed(text, to, agents, quoted), kind = "question", files = files)
+    }
+    /** Picks who takes a post nobody was woken for. Nobody in [to]: everyone. */
+    fun choose(space: String, channel: String, post: String, to: List<Hearer>): Job = say(space, channel, choiceBody(post, to))
 
     fun again(id: String): Job { kept { k -> k.copy(outbox = k.outbox.map { if (it.post.id == id) it.copy(error = "") else it }) }; return scope.launch { flush() } }
     fun drop(id: String) = kept { k -> k.copy(outbox = k.outbox.filterNot { it.post.id == id }) }
