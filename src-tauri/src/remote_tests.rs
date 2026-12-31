@@ -206,11 +206,15 @@ fn a_command_runs_only_as_it_was_shown_and_can_be_watched_and_typed_in() {
     let r = rig();
     r.on();
     let id = r.command(if cfg!(windows) { "set /p A=" } else { "read A; echo got-$A" });
-    let error = r.ask("run.start", json!({"promptId": id, "command": "echo other"})).unwrap_err();
-    assert!(error.contains("Nothing was run"), "{error}");
+    let run = r.ask("board", json!({})).unwrap()["prompts"][0]["spec"]["run"].clone();
+    let (command, cwd) = (run["command"].clone(), run["cwd"].clone());
+    for (command, cwd) in [(json!("echo other"), cwd.clone()), (command.clone(), json!("/elsewhere"))] {
+        let error = r.ask("run.start", json!({"promptId": id, "command": command, "cwd": cwd})).unwrap_err();
+        assert!(error.contains("Nothing was run"), "{error}");
+    }
+    assert!(r.ask("run.start", json!({"promptId": id, "command": command})).is_err());
     assert!(r.ask("agent.look", json!({"promptId": id})).is_err());
-    let command = r.ask("board", json!({})).unwrap()["prompts"][0]["spec"]["run"]["command"].clone();
-    r.ask("run.start", json!({"promptId": id, "command": command})).unwrap();
+    r.ask("run.start", json!({"promptId": id, "command": command, "cwd": cwd})).unwrap();
     let seen = r.ask("agent.look", json!({"promptId": id})).unwrap();
     assert!(seen["lines"].as_array().unwrap().len() == 32 && seen["live"] == true, "{seen}");
     if cfg!(windows) {
@@ -245,6 +249,34 @@ fn a_link_goes_only_to_a_safe_address_with_no_password_in_it() {
     assert!(link_url("http://127.0.0.1:8787", &me).is_some());
     assert!(link_url("http://relay.example", &me).is_none());
     assert!(link_url("https://relay.example", &json!({})).is_none());
+}
+
+#[test]
+fn the_board_shows_the_exact_folder_a_command_runs_in() {
+    let r = rig();
+    r.on();
+    let odd = r.dir.path().join("Demo  App");
+    std::fs::create_dir(&odd).unwrap();
+    // As the board keeps the project's folder.
+    let real = r.team.store().apply("workspace.get", json!({"workspaceId": r.ws})).unwrap()["path"].as_str().unwrap().to_owned();
+    let real = Path::new(&real).join("Demo  App");
+    for ask in [json!({"command": "echo hi", "cwd": real}), json!({"heli": {"actions": ["git.push"], "folders": [real]}, "cwd": real})] {
+        let mut spec = json!({"title": "Try it", "why": "Only you can."});
+        spec.as_object_mut().unwrap().extend(ask.as_object().unwrap().clone());
+        r.team.store().apply("prompt.open", json!({"sessionId": r.agent, "source": "run", "spec": spec})).unwrap();
+    }
+    let stored = r.team.store().apply("prompt.pending", json!({})).unwrap();
+    let board = r.ask("board", json!({})).unwrap();
+    assert_eq!(board["prompts"].as_array().unwrap().len(), 2);
+    for own in stored.as_array().unwrap() {
+        let seen = board["prompts"].as_array().unwrap().iter().find(|p| p["id"] == own["id"]).unwrap();
+        assert_eq!(own["spec"]["run"], seen["spec"]["run"]);
+        if !cfg!(windows) {
+            assert_eq!(Path::new(seen["spec"]["run"]["cwd"].as_str().unwrap()), real);
+        }
+    }
+    let folders: Vec<&str> = board["prompts"].as_array().unwrap().iter().filter_map(|p| p["spec"]["run"]["heli"]["folders"][0].as_str()).collect();
+    assert!(folders.len() == 1 && folders[0].ends_with("Demo  App"), "{folders:?}");
 }
 
 #[test]

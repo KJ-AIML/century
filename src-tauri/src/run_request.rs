@@ -41,6 +41,9 @@ pub fn terminal_key(id: &str) -> String {
 }
 
 /// Characters a reader cannot see, or that reorder what they see.
+/// The longest folder a request may show.
+const FOLDER_CHARS: usize = 1_000;
+
 fn hidden(c: char) -> bool {
     (c.is_control() && c != '\n' && c != '\t')
         || matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{180B}'..='\u{180F}'
@@ -192,6 +195,9 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
     if shown.chars().any(|c| hidden(c) || c == '\n' || c == '\t') || holds_key(&shown) {
         return Err("The folder's name has hidden characters or looks like a key.".into());
     }
+    if shown.chars().count() > FOLDER_CHARS {
+        return Err("The folder's path is too long to show the owner. Use a shorter one.".into());
+    }
     let mut run = json!({"cwd": shown});
     if input["heli"].is_object() {
         if input["command"].is_string() {
@@ -223,6 +229,9 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
         if folders.len() > FOLDERS_MAX || folders.len() * actions.len() > HELI_COMMANDS_MAX {
             return Err(format!("Ask for fewer permissions at once ({HELI_COMMANDS_MAX} at most: actions times folders)."));
         }
+        if folders.iter().any(|f| f.chars().count() > FOLDER_CHARS) {
+            return Err("A folder's path is too long to show the owner. Use a shorter one.".into());
+        }
         if let Some(odd) = folders.iter().find(|f| !plain_folder(f)) {
             return Err(format!("A permission can't be asked for this folder, because its name has quotes or signs a shell reads: {odd}"));
         }
@@ -249,12 +258,17 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
 pub(crate) fn checked(run: &Value) -> Option<Value> {
     // A Heli request on Windows and one for many folders is longer than an agent may write.
     let command = run["command"].as_str().filter(|c| !c.trim().is_empty() && c.len() <= 32_000 && !c.chars().any(hidden))?;
-    let mut out = json!({"command": command, "cwd": one_line(run["cwd"].as_str()?, 1_000)});
+    // A folder is shown as it is or not at all: the owner approves this one, not one with a similar name.
+    let folder = |v: &Value| v.as_str().filter(|f| f.chars().count() <= FOLDER_CHARS && !f.chars().any(|c| hidden(c) || matches!(c, '\n' | '\t'))).map(str::to_owned);
+    let mut out = json!({"command": command, "cwd": folder(&run["cwd"])?});
     if run["heli"].is_object() {
-        let list = |key: &str, max: usize| -> Vec<String> {
-            run["heli"][key].as_array().into_iter().flatten().filter_map(Value::as_str).take(max).map(|s| one_line(s, 1_000)).collect()
-        };
-        out["heli"] = json!({"actions": list("actions", ACTIONS_MAX), "folders": list("folders", FOLDERS_MAX), "minutes": run["heli"]["minutes"].as_i64()});
+        let rows = |key: &str| run["heli"][key].as_array().map(Vec::as_slice).unwrap_or_default();
+        let actions: Vec<String> = rows("actions").iter().filter_map(Value::as_str).take(ACTIONS_MAX).map(|s| one_line(s, 1_000)).collect();
+        if rows("folders").len() > FOLDERS_MAX {
+            return None;
+        }
+        let folders = rows("folders").iter().map(folder).collect::<Option<Vec<_>>>()?;
+        out["heli"] = json!({"actions": actions, "folders": folders, "minutes": run["heli"]["minutes"].as_i64()});
     }
     Some(out)
 }
@@ -341,6 +355,18 @@ mod tests {
         assert_eq!(crate::prompts::checked_spec(&out).unwrap()["run"], out["run"]);
         assert!(crate::prompts::checked_spec(&json!({"kind": "run", "title": "x", "run": {"command": "ls\u{202e}", "cwd": "/"}})).is_err());
         assert!(crate::prompts::checked_spec(&json!({"kind": "run", "title": "x"})).is_err());
+        // Folders are exact, or the request is not readable.
+        let odd = dir.path().join("Demo  App");
+        std::fs::create_dir(&odd).unwrap();
+        for input in [json!({"command": "ls", "cwd": odd}), json!({"heli": {"actions": ["git.push"], "folders": [odd]}, "cwd": odd})] {
+            let run = ask(input, dir.path()).unwrap();
+            assert!(run["run"]["cwd"].as_str().unwrap().ends_with("Demo  App"), "{run}");
+            assert_eq!(crate::prompts::checked_spec(&run).unwrap()["run"], run["run"]);
+        }
+        for bad in ["/a\nb".to_owned(), "/a\u{202e}b".to_owned(), "x".repeat(FOLDER_CHARS + 1)] {
+            assert!(checked(&json!({"command": "ls", "cwd": bad})).is_none());
+            assert!(checked(&json!({"command": "ls", "cwd": "/", "heli": {"actions": ["a"], "folders": [bad]}})).is_none());
+        }
     }
 
     #[cfg(unix)]

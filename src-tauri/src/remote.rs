@@ -10,7 +10,7 @@
 //!   disk, folders, updates, removing projects, and this switch itself.
 //! - An order is only about a project of a Space on the relay it came through (store/remote.rs checks
 //!   every ID it names). Local projects, and Spaces of another relay, are out of reach.
-//! - A command an agent asked for runs only when the order holds the same command.
+//! - A command an agent asked for runs only when the order holds the same command and folder.
 //! - What goes back is listed too (the last part of each action): no program paths, session locators or
 //!   worktree folders, and the folders in an error are cut out ([`Folders`]). On purpose they do go when
 //!   they are what the owner is looking at: the command an agent asks for with the folder it runs in and
@@ -65,7 +65,7 @@ const ACTIONS: &[Action] = &[
     Action("agent.look", "", &["sessionId", "promptId", "at"], false, &["at", "same", "lines", "row", "col", "cols", "rows", "live", "exit"]),
     Action("agent.type", "", &["sessionId", "promptId", "data"], true, &[]),
     Action("agent.log", "session.logs", &["sessionId"], false, &["role", "body", "createdAt"]),
-    Action("run.start", "", &["promptId", "command"], true, &[]),
+    Action("run.start", "", &["promptId", "command", "cwd"], true, &[]),
     Action("run.stop", "run.stop", &["promptId"], true, &[]),
     Action("prompt.answer", "prompt.answer", &["promptId", "choice", "text", "answers", "selected", "other"], true, PROMPT),
     Action("work.status", "worktree.status", &["sessionId"], false, &["exists", "branch", "baseBranch", "ahead", "behind", "dirtyCount", "dirtyFiles", "changedFiles", "stat", "canMerge", "mergeBlocker"]),

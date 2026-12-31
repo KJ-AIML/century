@@ -122,12 +122,13 @@ impl Controller {
         Ok(json!(true))
     }
 
-    /// `run.start` from another device. It sends the command it showed; that has to be the stored one.
+    /// `run.start` from another device. It sends the command and folder it showed; both have to be the stored ones.
     pub(crate) fn remote_run(&self, p: &Value) -> Reply {
         let id = field(p, "promptId")?;
         let rows = self.store.apply("prompt.pending", json!({}))?;
         let row = rows.as_array().into_iter().flatten().find(|r| r["id"] == id && r["source"] == "run").ok_or("This request is closed.")?;
-        if row["spec"]["run"]["command"].as_str() != Some(field(p, "command")?) {
+        let run = &row["spec"]["run"];
+        if run["command"].as_str() != Some(field(p, "command")?) || run["cwd"].as_str() != Some(field(p, "cwd")?) {
             return Err("This is not the command that was asked for. Nothing was run.".into());
         }
         self.dispatch("run.start", json!({"id": id, "cols": 100, "rows": 32}))

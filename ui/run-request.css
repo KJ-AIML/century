@@ -1,12 +1,12 @@
 /* "Run this for me" (run-request.js): the request in Needs you and in a conversation. Tokens only. */
 .rr-why { margin: 0; color: var(--fg-default); font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 #page .rr-box > header { gap: 12px; }
-.rr-place { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-place { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 /* All of the command shows (no inner scroll), in the order it is stored. */
 #page .rr-code, .rr-card .rr-code { max-height: none; unicode-bidi: bidi-override; }
 .rr-facts { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 12px 14px; font-size: 13.5px; }
 .rr-facts dt { color: var(--fg-muted); }
-.rr-facts dd { margin: 0; color: var(--fg-default); overflow-wrap: anywhere; }
+.rr-facts dd { margin: 0; color: var(--fg-default); overflow-wrap: anywhere; white-space: pre-wrap; }
 .rr-dot { flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--fg-muted); }
 .rr-dot.is-warn { background: var(--warn-fg); }
 .rr-dot.is-ok { background: var(--ok-fg); }
