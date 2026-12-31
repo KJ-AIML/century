@@ -353,7 +353,7 @@ fn menu_spec(m: &menu::Menu, provider: &str) -> Value {
             .iter()
             .enumerate()
             .map(|(i, o)| {
-                let mut v = json!({"id": i.to_string(), "label": o.label});
+                let mut v = json!({"id": i.to_string(), "label": crate::prompts::redact(&o.label)});
                 if i == at {
                     v["trust"] = json!(true);
                 }
@@ -374,7 +374,7 @@ fn menu_spec(m: &menu::Menu, provider: &str) -> Value {
         .iter()
         .enumerate()
         .map(|(i, o)| {
-            let mut v = json!({"id": i.to_string(), "label": o.label});
+            let mut v = json!({"id": i.to_string(), "label": crate::prompts::redact(&o.label)});
             if !o.description.is_empty() {
                 v["description"] = json!(o.description);
             }

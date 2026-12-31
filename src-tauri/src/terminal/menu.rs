@@ -342,6 +342,20 @@ fn yes_no(lines: &[Line], bottom: usize) -> Option<Menu> {
     })
 }
 
+/// Line `i` is the rest of the line above it, which the agent wrapped at the edge of the screen (Agy
+/// starts it at the left edge): its first word would not have fitted there.
+fn wraps(lines: &[Line], i: usize) -> bool {
+    let wide = |l: &Line| l.indent + l.text.chars().count();
+    let edge = lines.iter().map(wide).max().unwrap_or(0);
+    let word = lines[i].text.split_whitespace().next().map_or(0, |w| w.chars().count());
+    i > 0 && word > 0 && edge >= 40 && !lines[i - 1].text.is_empty() && (wide(&lines[i - 1]) + 1 + word) * 10 >= edge * 9
+}
+
+/// A label and the wrapped lines below it as one text. A word broken at its hyphen stays one word.
+fn unwrapped(label: &str, rest: &[String]) -> String {
+    rest.iter().fold(label.to_owned(), |all, part| if all.ends_with('-') { all + part } else { all + " " + part })
+}
+
 /// Option lines from `bottom` upwards, with description lines in between. Returns the index
 /// of the first option line and the options in screen order with (marker, number, letter).
 fn option_block<F>(lines: &[Line], bottom: usize, matcher: F) -> Option<(usize, Vec<(bool, Choice)>)>
@@ -381,13 +395,14 @@ where
         return None;
     }
     let last_option = end - 1;
-    if let Some(&d) = tail_desc.first() {
-        if lines[d].indent <= lines[last_option].indent {
-            return None;
-        }
+    let deeper = tail_desc.iter().all(|&d| lines[d].indent > lines[last_option].indent);
+    if !deeper && !tail_desc.iter().all(|&d| wraps(lines, d)) {
+        return None;
     }
     let mut options = Vec::new();
-    let mut descs: Vec<String> = tail_desc.iter().rev().map(|&i| lines[i].text.clone()).collect();
+    let tail: Vec<String> = tail_desc.iter().rev().map(|&i| lines[i].text.clone()).collect();
+    // `rest`: the wrapped lines of a label.
+    let (mut descs, mut rest) = if deeper { (tail, Vec::new()) } else { (Vec::new(), tail) };
     let mut i = end;
     let mut first = end;
     let mut gap = 0;
@@ -395,7 +410,9 @@ where
         let line = &lines[i - 1];
         if let Some((marked, mut choice)) = matcher(&line.text) {
             choice.description = descs.join(" ");
+            choice.label = unwrapped(&choice.label, &rest);
             descs.clear();
+            rest.clear();
             options.push((marked, choice));
             first = i - 1;
             gap = 0;
@@ -409,6 +426,8 @@ where
         } else if gap == 0 && !options.is_empty() && line.indent > lines[first].indent && descs.len() < 3 {
             // A description under the option above, indented deeper than the options.
             descs.insert(0, line.text.clone());
+        } else if gap == 0 && !options.is_empty() && descs.is_empty() && rest.len() < 3 && wraps(lines, i - 1) {
+            rest.insert(0, line.text.clone());
         } else {
             break;
         }
@@ -604,6 +623,7 @@ mod tests {
             "codex-hooks" => include_str!("fixtures/codex-hooks.txt"),
             "grok-trust" => include_str!("fixtures/grok-trust.txt"),
             "agy" => include_str!("fixtures/agy.txt"),
+            "agy-wrapped" => include_str!("fixtures/agy-wrapped.txt"),
             "grok" => include_str!("fixtures/grok.txt"),
             "opencode" => include_str!("fixtures/opencode.txt"),
             "pi" => include_str!("fixtures/pi.txt"),
@@ -753,6 +773,26 @@ mod tests {
         assert_eq!(m.keys(2).unwrap(), "c\r");
         let m = parse(&screen("Proceed with deployment? (yes/no)")).unwrap();
         assert_eq!(m.keys(0).unwrap(), "yes\r");
+    }
+
+    /// Agy wraps a long option at the edge of the screen and starts its second line at the left edge.
+    #[test]
+    fn options_wrapped_at_the_edge_are_one_option() {
+        let m = fixture("agy-wrapped").unwrap();
+        assert_eq!(m.question, "Run this command?");
+        assert_eq!(m.style, Style::Numbered(Some(0)));
+        assert_eq!(labels(&m), vec![
+            "Yes, run command",
+            "Yes, and always allow in this conversation for commands that start with 'century-board reply b57875de-5504-418d-b0b9-e4511e698df0 --body \"@Gammy รันตรวจแ...'",
+            "Yes, and always allow for commands that start with 'century-board reply b57875de-5504-418d-b0b9-e4511e698df0 --body \"@Gammy รันตรวจแ...' (Persist to settings.json)",
+            "No, cancel",
+        ]);
+        assert_eq!(m.keys(3).unwrap(), "\x1b[B\x1b[B\x1b[B\r");
+        // The last option can be the long one.
+        let last = parse(&screen("Run this command for the whole team right now?\n> 1. Yes\n  2. No, and tell the agent what it should do instead\nof this")).unwrap();
+        assert_eq!(labels(&last)[1], "No, and tell the agent what it should do instead of this");
+        // Text at the left edge under a short line is not a part of the option.
+        assert_eq!(parse(&screen("Which of these two should I take for the next release?\n> 1. A\n  2. B\nThen I went on with the work")), None);
     }
 
     #[test]
