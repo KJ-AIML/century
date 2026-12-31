@@ -489,6 +489,7 @@ impl Team {
             link["taskId"].as_str().ok_or("Missing taskId.")?,
             &binding["invite"],
         )?;
+        crate::attachments::send_waiting(self, link, &binding["invite"])?;
         self.bridge("sync", &binding)
     }
 

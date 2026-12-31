@@ -205,6 +205,35 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     )
 }
 
+/// Uploads the files that waiting posts of this link need and its room does not have. A post with
+/// such a file is refused by the relay, and every later post of the link waits behind it.
+pub(crate) fn send_waiting(team: &Team, link: &Value, invite: &Value) -> Result<(), String> {
+    let (task, room) = (link["taskId"].as_str().ok_or("Missing taskId.")?, link["hostTask"].as_str().ok_or("Missing room.")?);
+    let rows = team.store().team("attachment-waiting", &json!({"taskId": task, "sessionId": link["sessionId"], "roomId": room}))?;
+    for row in rows.as_array().into_iter().flatten() {
+        let (id, mime, name) = (row["id"].as_str().unwrap_or(""), row["mime"].as_str().unwrap_or(""), row["name"].as_str().unwrap_or("file"));
+        let ext = cache_ext(mime, name);
+        let file = cache_dir(team, row["roomId"].as_str().unwrap_or(task))?.join(format!("{id}.{ext}"));
+        let mut moved = json!({"taskId": task, "id": id, "roomId": room});
+        match std::fs::metadata(&file) {
+            Ok(_) => {
+                let sent = team.file_bridge("file-upload", task,
+                    &json!({"invite": invite, "file": file, "mime": mime, "name": name, "excerptPost": row["excerptPost"]}))?;
+                let to = sent["id"].as_str().filter(|id| valid_id(id)).ok_or("The Cloud Relay did not return a file ID.")?;
+                let kept = cache_dir(team, room)?.join(format!("{to}.{ext}"));
+                if !kept.exists() {
+                    write_private(&kept, &std::fs::read(&file).map_err(|e| format!("Could not read the file: {e}"))?)?;
+                }
+                moved["to"] = json!(to);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Could not read the file: {e}")),
+        }
+        team.store().team("attachment-moved", &moved)?;
+    }
+    Ok(())
+}
+
 /// Only a dedicated, still-unposted excerpt can be removed by this operation.
 pub(crate) fn unstage(team: &Team, p: &Value) -> Result<Value, String> {
     let row = team.store().team("attachment-unstage", p)?;

@@ -959,3 +959,49 @@ fn a_watch_pair_naming_the_wrong_relay_is_dropped() {
     assert_eq!(legacy_ids, vec![json!(SPACE)]);
     f.mock.assert_isolated();
 }
+
+/// A file added before its card was linked was never uploaded: the relay refused the post, and every
+/// later post of that link waited behind it.
+#[test]
+fn files_added_before_the_link_are_uploaded_before_their_post_goes_out() {
+    let relay = alpha();
+    let f = fixture(vec![relay.clone()]);
+    let j = onboard(&f, &relay).unwrap();
+    let store = f.team.store();
+    let shot = f.dir.path().join("notes.txt");
+    std::fs::write(&shot, "the notes").unwrap();
+    let add = |name: &str, text: &str| {
+        std::fs::write(&shot, text).unwrap();
+        let file = crate::attachments::add(&f.team, &json!({"taskId": j.channel, "path": shot, "name": name})).unwrap();
+        // As it was saved before the link: in the card's own folder, with no room.
+        let id = file["id"].as_str().unwrap().to_owned();
+        let from = crate::attachments::cache_dir(&f.team, &relay.room).unwrap().join(format!("{id}.txt"));
+        std::fs::rename(from, crate::attachments::cache_dir(&f.team, &j.channel).unwrap().join(format!("{id}.txt"))).unwrap();
+        store.test_execute("UPDATE chat_attachments SET room_id=NULL WHERE id=?1", &[&id]);
+        id
+    };
+    let (kept, gone) = (add("notes.txt", "the notes"), add("gone.txt", "other notes"));
+    std::fs::remove_file(crate::attachments::cache_dir(&f.team, &j.channel).unwrap().join(format!("{gone}.txt"))).unwrap();
+    for (body, id) in [("See this", &kept), ("And this", &gone)] {
+        store.apply("message.post", json!({"taskId": j.channel, "sessionId": j.agent, "body": body, "attachments": [id]})).unwrap();
+    }
+    let link = store.team("team-bindings", &json!({})).unwrap()[0].clone();
+    f.mock.clear();
+    f.team.sync_page(&link).unwrap();
+    let log = f.mock.records(relay.origin);
+    assert_eq!(log.iter().map(|(op, _)| op.as_str()).collect::<Vec<_>>(), ["file-upload", "sync"]);
+    assert_eq!(log[0].1["bytes"], "the notes");
+    // The first post is the pinned brief.
+    let posts: Vec<Value> = log[1].1["posts"].as_array().unwrap()[1..].to_vec();
+    let sent = posts[0]["attachments"][0]["id"].as_str().unwrap_or_else(|| panic!("{posts:?}"));
+    assert_ne!(sent, kept);
+    assert_eq!((posts[0]["body"].as_str(), posts[0]["attachments"][0]["name"].as_str()), (Some("See this"), Some("notes.txt")));
+    assert_eq!(posts[1]["body"], "And this");
+    assert!(posts[1]["attachments"].as_array().is_none_or(|a| a.is_empty()), "{posts:?}");
+    // It opens from this device under its new name, and is not uploaded again.
+    let (_, path) = crate::attachments::ensure_cached(&f.team, &j.channel, sent).unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "the notes");
+    f.mock.clear();
+    f.team.sync_page(&link).unwrap();
+    assert_eq!(f.mock.records(relay.origin).len(), 1);
+}
