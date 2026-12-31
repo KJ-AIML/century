@@ -188,8 +188,8 @@ class Desk(val relay: Relay, private val shelf: Shelf, private val scope: Corout
     }
 
     /** Shows the post at once and sends it; without a connection it waits and goes later. */
-    fun say(space: String, channel: String, body: String, recipient: String? = null, replyTo: String? = null, kind: String = if (recipient != null) "question" else "note", files: List<Attachment> = emptyList()): Job {
-        val post = NewPost(UUID.randomUUID().toString(), body, kind, relay.me.id, relay.me.name, recipient, replyTo, attachments = files.ifEmpty { null })
+    fun say(space: String, channel: String, body: String, recipient: String? = null, replyTo: String? = null, kind: String = if (recipient != null) "question" else "note", files: List<Attachment> = emptyList(), quoteOf: String? = null): Job {
+        val post = NewPost(UUID.randomUUID().toString(), body, kind, relay.me.id, relay.me.name, recipient, replyTo, quoteOf, attachments = files.ifEmpty { null })
         kept { it.copy(outbox = it.outbox + Pending(space, channel, post, now())) }
         return scope.launch { flush() }
     }

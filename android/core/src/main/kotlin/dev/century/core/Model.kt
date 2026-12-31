@@ -21,7 +21,7 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val priority: String = "", val assignee: String = "", val assigneeId: String = "", val author: String = "", val updatedAt: Long = 0, val cardId: String = "",
 )
 @Serializable data class Card(
-    val id: String, val channelId: String = "", val title: String = "", val body: String = "", val stage: String = "todo", val assignee: String = "",
+    val id: String, val channelId: String = "", val title: String = "", val body: String = "", val stage: String = "open", val assignee: String = "",
     val assigneeId: String = "", val author: String = "", val updatedAt: Long = 0, val rank: Double = 0.0, val result: String = "", val notes: Int = 0, val review: String = "",
 )
 @Serializable data class DeviceAgent(val id: String = "", val name: String = "", val provider: String = "", val status: String = "")
@@ -72,7 +72,7 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val status: String = "", val createdAt: Long = 0, val terminal: Terminal? = null,
 )
 @Serializable data class Terminal(val state: String = "", val exit: Int? = null, val stopped: Boolean = false, val seconds: Long = 0)
-@Serializable data class Option(val id: String = "", val label: String = "", val description: String = "", val scope: String = "")
+@Serializable data class Option(val id: String = "", val label: String = "", val description: String = "", val scope: String = "", val reason: Boolean = false, val trust: Boolean = false)
 @Serializable data class Question(
     val question: String = "", val header: String = "", val multiSelect: Boolean = false, val options: List<Option> = emptyList(), val recommended: String = "", val other: Boolean = true,
 )
@@ -80,7 +80,7 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 @Serializable data class Run(val command: String = "", val cwd: String = "", val heli: Heli? = null)
 @Serializable data class Spec(
     val kind: String = "", val title: String = "", val detail: String = "", val options: List<Option> = emptyList(), val questions: List<Question> = emptyList(),
-    val text: Boolean = false, val run: Run? = null, val ask: Boolean = false, val cards: JsonElement? = null, val proposal: JsonElement? = null, val computer: JsonElement? = null,
+    val text: Boolean = false, val run: Run? = null, val ask: Boolean = false, val trust: String = "", val cli: String = "", val cards: JsonElement? = null, val proposal: JsonElement? = null, val computer: JsonElement? = null,
 )
 @Serializable data class Night(val shifts: List<Shift> = emptyList(), val cards: List<NightCard> = emptyList(), val routines: List<Routine> = emptyList())
 @Serializable data class Shift(
