@@ -72,6 +72,44 @@ try {
   assert.equal((await again.next((f) => f.t === "call")).id, "c4", "calls go to the new one");
   again.ws.close(); await ph.next((f) => f.t === "devices" && f.devices.length === 1);
   ph.ws.close();
+  // A person's phone in a channel: it runs no agent, so it reads and writes as the person.
+  const api = async (method, path, body, headers = {}) => {
+    const raw = body instanceof Uint8Array;
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${SECRET}`, ...(raw ? {} : { "content-type": "application/json" }), ...headers }, body: raw ? body : body && JSON.stringify(body) });
+    const type = res.headers.get("content-type") || "";
+    return { status: res.status, body: type.includes("json") ? await res.json() : new Uint8Array(await res.arrayBuffer()) };
+  };
+  const made = (await api("POST", "/v1/spaces", { name: "Phone", createdBy: "Mac" })).body;
+  const chat = made.channels.find((c) => c.kind === "chat"), at = `/v1/spaces/${made.space.id}/channels/${chat.id}`;
+  const deviceId = crypto.randomUUID(), say = (body, more = {}) => ({ id: crypto.randomUUID(), kind: "note", body, deviceId, device: "Pixel", ...more });
+  const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+  const file = await api("POST", `${at}/files`, png, { "content-type": "image/png", "x-file-name": "shot.png" });
+  assert.equal(file.status, 200, JSON.stringify(file.body));
+  const { sha256: _, ...picture } = file.body;
+  const first = say("สวัสดีจากมือถือ", { attachments: [picture] });
+  const sent = await api("POST", `${at}/posts`, first);
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.deepEqual([sent.body.message.author, sent.body.message.sessionId, sent.body.message.seq], ["You · Pixel", null, 1]);
+  assert.equal((await api("POST", `${at}/posts`, first)).body.message.seq, 1, "sent twice is one post");
+  assert.equal((await api("POST", `${at}/posts`, { ...first, body: "other" })).status, 400);
+  assert.deepEqual((await api("GET", `${at}/files/${picture.id}`)).body, png);
+  for (let i = 2; i <= 7; i++) await api("POST", `${at}/posts`, say(`post ${i}`));
+  const seqs = async (q) => { const r = (await api("GET", `${at}/posts${q}`)).body; return [r.messages.map((m) => m.seq), r.more, r.seq]; };
+  assert.deepEqual(await seqs("?limit=3"), [[5, 6, 7], true, 7], "the newest first page, oldest first");
+  assert.deepEqual(await seqs("?before=5&limit=3"), [[2, 3, 4], true, 7]);
+  assert.deepEqual(await seqs("?before=2"), [[1], false, 7]);
+  assert.deepEqual(await seqs("?after=4&limit=2"), [[5, 6], true, 7]);
+  assert.deepEqual(await seqs("?after=7"), [[], false, 7]);
+  assert.equal((await api("GET", `${at}/posts?after=x`)).status, 400);
+  for (const [bad, code] of [[{ sessionId: crypto.randomUUID() }, 400], [{ device: "a\nb" }, 400], [{ deviceId: "x" }, 400], [{ body: " " }, 400], [{ kind: "loud" }, 400], [{ recipientId: crypto.randomUUID() }, 409]]) {
+    assert.equal((await api("POST", `${at}/posts`, say("x", bad))).status, code, JSON.stringify(bad));
+  }
+  assert.equal((await api("GET", `${at}/posts`, undefined, { authorization: "Bearer cd1_" + "a".repeat(64) })).status, 403);
+  // Its own post can be changed from the same device only.
+  assert.equal((await api("PATCH", `${at}/messages/${first.id}`, { body: "แก้แล้ว", deviceId })).status, 200);
+  assert.equal((await api("PATCH", `${at}/messages/${first.id}`, { body: "no", deviceId: crypto.randomUUID() })).status, 403);
+  await api("DELETE", at, { confirm: chat.name });
+  assert.notEqual((await api("GET", `${at}/posts`)).status, 200, "a deleted channel is closed");
   console.log("link: live relay checks passed");
 } finally { stop(); }
 process.exit(0);
