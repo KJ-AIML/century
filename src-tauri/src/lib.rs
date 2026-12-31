@@ -14,6 +14,7 @@ mod native_console;
 mod notify;
 pub(crate) mod phone_notify;
 mod relay_route;
+mod remote;
 pub mod space_channels;
 mod space_admin;
 mod space_channel_admin;
@@ -198,6 +199,10 @@ fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Valu
     {
         return core.night_op(op, &payload);
     }
+    // Orders from the owner's other devices (remote.rs): only the owner's window turns them on.
+    if op == "desktop.remoteGet" || op == "desktop.remoteSet" {
+        return remote::settings(team, op, &payload);
+    }
     // Project memory (memory.rs): only the owner's window saves or deletes a note.
     if op == "desktop.memoryGet" || op == "desktop.memoryChange" || op == "desktop.memoryOpen" {
         let done = memory::dispatch(team, op, &payload);
@@ -277,10 +282,13 @@ pub mod headless {
                 .map_err(|_| "A Century window already has this board open.".to_owned())?;
             let store = store::Store::open(db)?;
             store.apply("startup.reconcile", serde_json::json!({}))?;
+            let core = Arc::new(Controller::new(store.clone(), db.to_path_buf(), changed)?);
+            let team = team::Team::start(store, db.to_path_buf());
+            remote::start(team.clone(), core.clone());
             Ok(Self {
                 fixture: None,
-                team: team::Team::start(store.clone(), db.to_path_buf()),
-                core: Arc::new(Controller::new(store, db.to_path_buf(), changed)?),
+                team,
+                core,
                 outbox: notify::Outbox::default(),
                 _owner_lock: lock,
             })
@@ -440,8 +448,10 @@ pub fn run() {
                 let _ = handle.emit("century-changed", ());
             });
             let core = Arc::new(Controller::new(store.clone(), db.clone(), changed).map_err(std::io::Error::other)?);
+            let team = team::Team::start(store, db);
+            remote::start(team.clone(), core.clone());
             app.manage(Desktop {
-                team: team::Team::start(store, db),
+                team,
                 core: core.clone(),
                 outbox: notify::Outbox::default(),
                 _owner_lock: lock,

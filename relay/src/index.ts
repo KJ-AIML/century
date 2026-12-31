@@ -36,6 +36,8 @@ const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 const INVITE_TTL_MS = 86_400_000; // 24 hours
 const ONLINE_WINDOW_MS = 45_000;
 const PAGE_LIMIT = 12;
+/** Text in one page of a phone's channel (readPosts). */
+const POSTS_CHARS = 400_000;
 // Deleted files one sync page names; the next page starts after the last one.
 const DELETED_PAGE = 2000;
 const MAX_OUTBOX_POSTS = 8;
@@ -638,13 +640,22 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     return id;
   }
 
-  private fileGrant(tokenHash: string): string {
+  /**
+   * Who uses a file. The member route (/r/<room>/v1/files) takes an agent's own grant only, never the
+   * room's admin token. `asChannel` is for the Space route, which has checked the full password itself
+   * and passes the admin token: then it is the channel (null).
+   */
+  private fileGrant(tokenHash: string, asChannel: boolean): string | null {
     const denied = "Group invitation unavailable.";
     const meta = this.ctx.storage.sql
       .exec("SELECT closed_at FROM room_meta WHERE slot = 1")
       .toArray()[0];
     if (!meta) throw new HttpError(403, denied);
     if (meta.closed_at) throw new HttpError(410, CHANNEL_DELETED);
+    if (asChannel) {
+      if (!this.isRoomAdmin(tokenHash)) throw new HttpError(403, denied);
+      return null;
+    }
     const grant = this.ctx.storage.sql
       .exec("SELECT session_id FROM grants WHERE token_hash = ?", tokenHash)
       .toArray()[0];
@@ -675,10 +686,11 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** POST /r/<room>/v1/files: stores one attachment (deduplicated by sha256 in this room). */
-  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array, part: string | null = null): Promise<FileRpcResult> {
+  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array, part: string | null = null, asChannel = false): Promise<FileRpcResult> {
     try {
       await this.checkedDevice(tokenHash);
-      const sessionId = this.fileGrant(tokenHash);
+      const sessionId = this.fileGrant(tokenHash, asChannel);
+      if (sessionId === null && part !== null) throw new HttpError(400, "Invalid excerpt ID.");
       const mime = baseMime(rawMime);
       if (!FILE_MIMES.has(mime)) throw new HttpError(415, "This file type is not supported.");
       if (bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "Files are 25 MB at most.");
@@ -759,10 +771,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** GET /r/<room>/v1/files/<id>: the stored bytes. */
-  async readFile(tokenHash: string, id: string): Promise<FileRpcResult> {
+  async readFile(tokenHash: string, id: string, asChannel = false): Promise<FileRpcResult> {
     try {
       await this.checkedDevice(tokenHash);
-      this.fileGrant(tokenHash);
+      this.fileGrant(tokenHash, asChannel);
       const row = this.ctx.storage.sql
         .exec("SELECT name, mime, size, source_id FROM room_files WHERE id = ?", id)
         .toArray()[0];
@@ -1150,25 +1162,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       )
       .toArray();
 
-    const messages = msgRows.map((row) => ({
-      id: String(row.id),
-      seq: Number(row.seq),
-      taskId: roomId,
-      author: String(row.author),
-      sessionId: row.session_id === null ? null : String(row.session_id),
-      recipientId: row.recipient_id === null ? null : String(row.recipient_id),
-      quoteOf: row.quote_of === null ? null : String(row.quote_of),
-      anchor: row.anchor === null ? null : JSON.parse(String(row.anchor)),
-      quotePart: row.quote_part === 1,
-      replyTo: row.reply_to === null ? null : String(row.reply_to),
-      kind: String(row.kind),
-      body: String(row.body),
-      createdAt: Number(row.created_at),
-      attachments: parseAttachments(row.attachments),
-      attachmentHashes: row.attachments || row.anchor ? Object.fromEntries(this.ctx.storage.sql.exec(
-        "SELECT id,sha256 FROM known_files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
-        String(row.attachments || "[]"), String(row.anchor || "{}")).toArray().map(f => [String(f.id), String(f.sha256)])) : {},
-    }));
+    const messages = msgRows.map((row) => this.messageOf(row, roomId));
 
     // Files deleted since the last one this device knows of. A device that does not send the
     // cursor (an older desktop) gets no list.
@@ -1246,6 +1240,97 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         status: String(row.status),
         lastSeen: Number(row.last_seen),
       }));
+  }
+
+  private messageOf(row: Record<string, SqlStorageValue>, roomId: string) {
+    return {
+      id: String(row.id),
+      seq: Number(row.seq),
+      taskId: roomId,
+      author: String(row.author),
+      sessionId: row.session_id === null ? null : String(row.session_id),
+      recipientId: row.recipient_id === null ? null : String(row.recipient_id),
+      quoteOf: row.quote_of === null ? null : String(row.quote_of),
+      anchor: row.anchor === null ? null : JSON.parse(String(row.anchor)),
+      quotePart: row.quote_part === 1,
+      replyTo: row.reply_to === null ? null : String(row.reply_to),
+      kind: String(row.kind),
+      body: String(row.body),
+      createdAt: Number(row.created_at),
+      attachments: parseAttachments(row.attachments),
+      attachmentHashes: row.attachments || row.anchor ? Object.fromEntries(this.ctx.storage.sql.exec(
+        "SELECT id,sha256 FROM known_files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
+        String(row.attachments || "[]"), String(row.anchor || "{}")).toArray().map(f => [String(f.id), String(f.sha256)])) : {},
+    };
+  }
+
+  /**
+   * What a person's own device without an agent (the phone) reads of a channel: the newest posts,
+   * the ones before `before`, or the ones after `after`, oldest first.
+   */
+  async readPosts(adminTokenHash: string, after: number | null, before: number | null, limit: number): Promise<RpcResult> {
+    const meta = this.openRoom(adminTokenHash);
+    if ("status" in meta) return meta;
+    const rows = this.ctx.storage.sql
+      .exec(
+        `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, quote_part, anchor, kind, body, created_at, attachments
+         FROM messages WHERE seq > ? AND seq < ? ORDER BY seq ${after === null ? "DESC" : "ASC"} LIMIT ?`,
+        after ?? 0,
+        before ?? Number.MAX_SAFE_INTEGER,
+        limit + 1,
+      )
+      .toArray();
+    const page: ReturnType<CenturyRoom["messageOf"]>[] = [];
+    let bytes = 0;
+    for (const row of rows.slice(0, limit)) {
+      // A page of long posts stays small enough for a phone; the rest comes with the next one.
+      bytes += String(row.body).length;
+      if (page.length && bytes > POSTS_CHARS) break;
+      page.push(this.messageOf(row, meta.roomId));
+    }
+    const more = page.length < rows.length;
+    if (after === null) page.reverse();
+    const state = this.roomState();
+    return { status: 200, bodyJson: JSON.stringify({ messages: page, more, seq: state.seq, rev: state.rev }) };
+  }
+
+  /** A person's post from a device without an agent. It is "You · DEVICE", as from a computer. */
+  async writePost(adminTokenHash: string, payloadJson: string): Promise<RpcResult> {
+    try {
+      const meta = this.openRoom(adminTokenHash);
+      if ("status" in meta) return meta;
+      const post = parseJsonObject(payloadJson);
+      const id = reqStr(post, "id", 64), deviceId = reqStr(post, "deviceId", 64), device = reqStr(post, "device", 100).trim();
+      if (!UUID_RE.test(id)) throw new HttpError(400, "Invalid message ID.");
+      if (!UUID_RE.test(deviceId) || !device || CONTROL_RE.test(device)) throw new HttpError(400, "Invalid device.");
+      if (optStr(post, "sessionId", 64) !== null) throw new HttpError(400, "Only a person posts here.");
+      if (post.quotePart === true) throw new HttpError(400, "Invalid excerpt note.");
+      const recipientId = optStr(post, "recipientId", 64);
+      const row = this.ctx.storage.transactionSync(() => {
+        const sent = this.ctx.storage.sql.exec("SELECT 1 FROM messages WHERE id = ?", id).toArray().length > 0;
+        if (recipientId && !sent && !this.ctx.storage.sql.exec("SELECT 1 FROM members WHERE id = ? AND removed = 0", recipientId).toArray().length) {
+          throw new HttpError(409, "This agent is no longer in the channel.");
+        }
+        this.acceptPost(post, id, "", "", clipped(device, 64), deviceId, Date.now());
+        return this.ctx.storage.sql
+          .exec(
+            `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, quote_part, anchor, kind, body, created_at, attachments
+             FROM messages WHERE id = ?`, id)
+          .toArray()[0];
+      });
+      await this.notifyHub();
+      return { status: 200, bodyJson: JSON.stringify({ message: this.messageOf(row, meta.roomId) }) };
+    } catch (err) {
+      const { status, bodyJson } = CenturyRoom.fileError(err);
+      return { status, bodyJson };
+    }
+  }
+
+  private openRoom(adminTokenHash: string): { roomId: string } | RpcResult {
+    const meta = this.ctx.storage.sql.exec("SELECT room_id, closed_at FROM room_meta WHERE slot = 1").toArray()[0];
+    if (!meta || !this.isRoomAdmin(adminTokenHash)) return { status: 403, bodyJson: JSON.stringify({ error: "Room admin token invalid." }) };
+    if (meta.closed_at) return { status: 410, bodyJson: JSON.stringify({ error: CHANNEL_DELETED }) };
+    return { roomId: String(meta.room_id) };
   }
 
   private acceptPost(
@@ -1433,6 +1518,26 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 }
 
+type RoomStub = DurableObjectStub<CenturyRoom>;
+
+/** One attachment into a room: from the member `tokenHash` belongs to, or from the channel itself (`asChannel`). */
+async function uploadTo(stub: RoomStub, tokenHash: string, request: Request, excerpt: string | null, asChannel = false): Promise<Response> {
+  const mime = baseMime(request.headers.get("content-type"));
+  if (!FILE_MIMES.has(mime)) return jsonResponse({ error: "This file type is not supported." }, 415);
+  const bytes = await readBytes(request, MAX_FILE_BYTES);
+  const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes, excerpt, asChannel);
+  return rawJsonResponse(res.bodyJson, res.status);
+}
+
+async function serveFrom(stub: RoomStub, tokenHash: string, fileId: string, asChannel = false): Promise<Response> {
+  const res = await stub.readFile(tokenHash, fileId.toLowerCase(), asChannel);
+  if (res.status !== 200 || !res.bytes) return rawJsonResponse(res.bodyJson, res.status);
+  return new Response(res.bytes, {
+    status: 200,
+    headers: serveHeaders(res.mime || "application/octet-stream", res.name || "file"),
+  });
+}
+
 function parseAttachments(raw: unknown): unknown[] {
   if (typeof raw !== "string" || !raw) return [];
   try {
@@ -1496,8 +1601,23 @@ export default {
           changes: 1,
           // Chat attachments: /r/<room>/v1/files.
           files: 1,
+          // The live link between devices: GET /v1/link (WebSocket).
+          link: 1,
+          // A person's device without an agent: /v1/spaces/<id>/channels/<id>/posts.
+          posts: 1,
           configured: Boolean(env.RELAY_SECRET && env.RELAY_SECRET.trim()),
         });
+      }
+
+      // One device asks another to act (link.ts). The full secret only: a guest's device key
+      // reaches one Space's conversations, never somebody's computer.
+      if (path === "/v1/link" && request.method === "GET") {
+        const expected = env.RELAY_SECRET?.trim();
+        if (!expected) return jsonResponse({ error: "Relay is not configured yet. Run `npx wrangler secret put RELAY_SECRET`." }, 503);
+        const auth = request.headers.get("authorization") || "";
+        const given = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+        if (!given || !(await timingSafeStringEqual(given, expected))) return jsonResponse({ error: "Invalid relay access secret." }, 403);
+        return env.SPACE_HUB.getByName("tenant-" + (await sha256Hex(expected)).slice(0, 24)).fetch(request);
       }
 
       // A device key is valid for exactly one Space on this tenant.
@@ -1812,6 +1932,38 @@ export default {
           return rawJsonResponse(res.bodyJson, res.status);
         }
 
+        // A person's device without an agent of its own (the phone) reads and writes as the person.
+        // GET  .../channels/:channelId/posts[?after=SEQ | ?before=SEQ][&limit=N]
+        // POST .../channels/:channelId/posts {id, body, kind, recipientId?, replyTo?, quoteOf?, attachments?, deviceId, device}
+        // POST .../channels/:channelId/files            raw bytes, x-file-name
+        // GET  .../channels/:channelId/files/:fileId
+        const postsMatch = /^channels\/([^/]+)\/(posts|files)(?:\/([^/]+))?$/.exec(rest);
+        if (postsMatch) {
+          const [, channelId, what, fileId] = postsMatch;
+          if (guest) return jsonResponse({ error: "Full access required." }, 403);
+          if (!UUID_RE.test(channelId) || (fileId !== undefined && !UUID_RE.test(fileId))) return jsonResponse({ error: "Invalid channel or file ID." }, 400);
+          const room = await hub.getChannelRoomAdmin(spaceId, channelId);
+          if (room.status !== 200 || !room.roomId || !room.adminToken) return rawJsonResponse(room.bodyJson, room.status);
+          const stub = env.CENTURY_ROOM.getByName(room.roomId), admin = await sha256Hex(room.adminToken);
+          if (what === "posts" && !fileId && request.method === "GET") {
+            const number = (name: string) => {
+              const raw = url.searchParams.get(name);
+              if (raw === null) return null;
+              if (!/^\d{1,15}$/.test(raw)) throw new HttpError(400, "Invalid cursor.");
+              return Number(raw);
+            };
+            const res = await stub.readPosts(admin, number("after"), number("before"), Math.min(100, Math.max(1, number("limit") ?? 50)));
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          if (what === "posts" && !fileId && request.method === "POST") {
+            const res = await stub.writePost(admin, await readRawBody(request));
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          if (what === "files" && !fileId && request.method === "POST") return await uploadTo(stub, admin, request, null, true);
+          if (what === "files" && fileId && request.method === "GET") return await serveFrom(stub, admin, fileId, true);
+          return jsonResponse({ error: "Method not allowed." }, 405);
+        }
+
         const membersMatch = /^channels\/([^/]+)\/members$/.exec(rest);
         if (membersMatch && request.method === "GET") {
           const channelId = membersMatch[1];
@@ -1979,26 +2131,13 @@ export default {
         }
         const stub = env.CENTURY_ROOM.getByName(roomId);
         if (!fileId && request.method === "POST") {
-          const mime = baseMime(request.headers.get("content-type"));
-          if (!FILE_MIMES.has(mime)) {
-            return jsonResponse({ error: "This file type is not supported." }, 415);
-          }
-          const bytes = await readBytes(request, MAX_FILE_BYTES);
-          const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes, request.headers.get("x-century-excerpt"));
-          return rawJsonResponse(res.bodyJson, res.status);
+          return await uploadTo(stub, tokenHash, request, request.headers.get("x-century-excerpt"));
         }
         if (fileId && request.method === "GET") {
           if (!UUID_RE.test(fileId)) {
             return jsonResponse({ error: "Invalid file ID." }, 400);
           }
-          const res = await stub.readFile(tokenHash, fileId.toLowerCase());
-          if (res.status !== 200 || !res.bytes) {
-            return rawJsonResponse(res.bodyJson, res.status);
-          }
-          return new Response(res.bytes, {
-            status: 200,
-            headers: serveHeaders(res.mime || "application/octet-stream", res.name || "file"),
-          });
+          return await serveFrom(stub, tokenHash, fileId);
         }
         return jsonResponse({ error: "Method not allowed." }, 405);
       }

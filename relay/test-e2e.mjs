@@ -376,6 +376,9 @@ async function main() {
     assert.equal((await up(undefined, pngBytes, "image/png", "x.png")).status, 403);
     assert.equal((await up("a".repeat(64), pngBytes, "image/png", "x.png")).status, 403);
     assert.equal((await fileReq("GET", `/v1/files/${shot.json.id}`, { token: "b".repeat(64) })).status, 403);
+    // The room's admin token manages the room. It is no way into the members' file route.
+    assert.equal((await up(created.adminToken, pngBytes, "image/png", "x.png")).status, 403);
+    assert.equal((await fileReq("GET", `/v1/files/${shot.json.id}`, { token: created.adminToken })).status, 403);
     assert.equal((await fileReq("GET", `/v1/files/${randomUUID()}`, { token: macToken })).status, 404);
     assert.equal((await fileReq("GET", `/v1/files/..%2F..%2Fx`, { token: macToken })).status, 400);
 
@@ -429,6 +432,9 @@ async function main() {
       (err) => err.status === 403,
     );
 
+    assert.equal((await fileReq("GET", `/v1/files/${shot.json.id}`, { token: winToken })).status, 403, "a removed member reads no files");
+    assert.equal((await up(winToken, pngBytes, "image/png", "x.png")).status, 403);
+    assert.equal((await fileReq("GET", `/v1/files/${shot.json.id}`, { token: macToken })).status, 200, "the others still do");
     // Machine A continues syncing cleanly and sees Machine B removed from roster!
     const afterRevoke = await syncPeer(macDb, macPeer, mac.taskId, mac.sessionId);
     assert.equal(afterRevoke.members.some((m) => m.id === win.sessionId), false);

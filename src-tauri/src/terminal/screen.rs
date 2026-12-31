@@ -134,6 +134,11 @@ impl Screen {
             .collect()
     }
 
+    /// Columns and rows.
+    pub(super) fn size(&self) -> (usize, usize) {
+        (self.cols, self.rows)
+    }
+
     /// The cursor as a terminal reports it (1-based row, column).
     pub(super) fn cursor(&self) -> (usize, usize) {
         (self.y + 1, self.x + 1)

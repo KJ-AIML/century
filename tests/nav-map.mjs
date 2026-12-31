@@ -48,6 +48,7 @@ export const STARTS = [
   { name: "local-sessions", opts: local("overview"), steps: [click('#nav [data-view="sessions"]'), wait('body[data-screen="sessions"] #page [data-act]')], regions: ["#page"] },
   { name: "local-night", opts: { ...local("overview"), rich: "night-after" }, steps: [click('#nav [data-view="night"]'), wait("#page .nt-rules")], regions: ["#page"] },
   { name: "local-memory", opts: { ...local("overview"), rich: "memory" }, steps: [click('#nav [data-view="memory"]'), wait("#page .mm-row[data-note=n4]")], regions: ["#page"] },
+  { name: "settings-remote", opts: local("overview"), steps: [click('#rail-profile [data-view="settings"]'), wait("#page .set"), click('.set-nav-item[data-id="relay"]'), wait("#page .rc-group")], regions: ["#page .rc-group"] },
   { name: "projects", opts: local("overview"), steps: [click('#nav [data-view="projects"], .rail [data-act="nav"][data-view="projects"]'), wait("#page .portfolio-project")], regions: ["#local-rail", "#page"] },
   { name: "needs-every-place", opts: local("overview"), steps: [click('#needs-chip [data-act="needs-you"]'), wait('body[data-screen="inbox"]')], regions: ["#page"] },
   { name: "local-card", opts: local("overview"), steps: [click('.rail [data-act="task"][data-id="t2"]'), wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
@@ -163,6 +164,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "open-space-create", expect: () => modal('[data-dialog="space-create"]') },
   // ---- Local sidebar and global views
   { when: (d) => d.act === "rail-tasks-more", expect: () => ({ stays: true, exists: '#rail-tasks [data-act="rail-tasks-more"][aria-expanded="true"]' }) },
+  { when: (d) => d.act === "remote-toggle", expect: () => ({ stays: true, exists: '.rc-group [data-act="remote-toggle"][aria-checked="true"]' }) },
   { when: (d) => d.act === "pf-hint-dismiss", expect: () => ({ stays: true, notExists: "#local-rail .pf-hint" }) },
   { when: (d) => d.act === "pf-new-folder", expect: () => ({ stays: true, exists: "#local-rail .pf-edit.is-new .pf-input" }) },
   { when: (d) => d.act === "pf-project-menu", expect: () => ({ stays: true, exists: ".ctx-menu [data-act=pf-new-folder]" }) },

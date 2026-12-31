@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Century</string>
+    <string name="widget_needs">Needs you</string>
+    <string name="widget_needs_about">Questions and work that wait for you</string>
+    <string name="widget_work">Working</string>
+    <string name="widget_work_about">The agents that work now</string>
+    <string name="widget_plan">Plan left</string>
+    <string name="widget_plan_about">The plan with the least left</string>
+</resources>

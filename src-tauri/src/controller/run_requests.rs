@@ -1,5 +1,6 @@
 //! Commands an agent asked the owner to run (crate::run_request). The window calls these after a
-//! click; no agent, no board command and no other device can.
+//! click, and the owner's other devices through crate::remote when that is on. No agent and no board
+//! command can.
 //!
 //! - `run.start {id, cols, rows}`: runs the request's stored command in a terminal of its own
 //!   (`run:<id>`), or returns the one already running. A finished command runs again.

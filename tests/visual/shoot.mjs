@@ -211,6 +211,7 @@ const views = [
     const see = (sel) => ({ eval: `document.querySelector('${sel}').scrollIntoView({ block: "center" })` });
     const fill = (id) => ({ eval: `(() => { const f = document.querySelector(".ph-form").elements; f.botToken.value = "123456789:AAexampleexample"; f.chatId.value = "${id}"; })()` });
     return [
+      { ...v, name: "remote-control" + n, steps: [page[0], page[1], { click: '.set-nav-item[data-id="relay"]' }, { wait: ".rc-group" }, { click: '[data-act="remote-toggle"]' }, { wait: '[data-act="remote-toggle"][aria-checked="true"]' }, see(".rc-group")] },
       { ...v, name: "phone-form" + n, steps: [...page, see(".ph-form")] },
       { ...v, name: "phone-ntfy" + n, steps: [...page, { click: '[data-act="phone-app"][data-id="ntfy"]' }, see(".ph-form")] },
       { ...v, name: "phone-error" + n, steps: [...page, fill("0"), { click: '.ph-form [data-act="phone-test"]' }, { wait: '.ph-note[data-tone="error"]' }, see(".ph-note")] },

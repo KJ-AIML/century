@@ -47,6 +47,7 @@
 #page .set .ph-form > small { color: var(--fg-muted); font-size: 12px; }
 #page .set .ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 #page .set .ph-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ok-fg); }
+#page .set .rc-at { flex: none; color: var(--fg-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 #page .set .ph-note[data-tone="error"] { color: var(--danger-fg); }
 #page .set .ph-note .glyph { flex: none; margin-top: 2px; }
 #page .ph-alert { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); background: var(--warn-bg); color: var(--fg-default); font-size: 13px; }

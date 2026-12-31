@@ -9,6 +9,7 @@ use conversations::Start;
 mod models;
 mod profiles;
 mod night;
+pub(crate) mod remote;
 mod oncall_wake;
 mod prompt_watch;
 mod review;
@@ -363,7 +364,16 @@ impl Controller {
             }
             // Batch 2 P4: read-only review of a session branch vs local main (controller/review.rs).
             "review.summary" | "review.file" => return self.review_op(op, &p),
-            "worktree.status" => return self.worktree_info(field(&p, "sessionId")?, false),
+            "worktree.status" => {
+                let id = field(&p, "sessionId")?;
+                let mut out = self.worktree_info(id, false)?;
+                // Only another device needs it: it reads every changed file.
+                if p["seen"] == true && out["exists"] == true {
+                    let (_, repo, tree, branch) = self.worktree_context(id)?;
+                    out["seen"] = json!(worktree::seen(&repo, &tree, &branch).ok());
+                }
+                return Ok(out);
+            }
             "worktree.diff" => return self.worktree_info(field(&p, "sessionId")?, true),
             "worktree.commit" => self.worktree_commit(&p)?,
             "worktree.merge" => self.worktree_merge(&p)?,
@@ -1193,8 +1203,8 @@ impl Controller {
     fn worktree_commit(&self, p: &Value) -> Reply {
         let id = field(p, "sessionId")?;
         let message = field(p, "message")?;
-        let (session, _repo, tree, branch) = self.worktree_context(id)?;
-        let res = worktree::commit(&tree, &branch, message)?;
+        let (session, repo, tree, branch) = self.worktree_context(id)?;
+        let res = worktree::commit(&tree, &branch, message, p["seen"].as_str().map(|seen| (repo.as_path(), seen)))?;
         let run = field(&session, "runId")?;
         let sha = res["commit"].as_str().unwrap_or("");
         let n = res["fileCount"].as_u64().unwrap_or(0);
@@ -1218,6 +1228,9 @@ impl Controller {
         let id = field(p, "sessionId")?;
         let remove_after = p["removeAfter"].as_bool().unwrap_or(false);
         let (session, repo, tree, branch) = self.worktree_context(id)?;
+        if let Some(seen) = p["seen"].as_str() {
+            worktree::still(&repo, &tree, &branch, seen)?;
+        }
         let mut res = worktree::merge(&repo, &tree, &branch)?;
         let run = field(&session, "runId")?;
         let base = res["baseBranch"].as_str().unwrap_or("main");
