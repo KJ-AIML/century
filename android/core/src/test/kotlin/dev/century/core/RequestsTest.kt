@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RequestsTest {
+    @Test fun aCutListIsNotWhole() {
+        assertTrue(Changes(ok = true).whole); assertFalse(Changes().whole)
+        assertFalse(Changes(ok = true, untracked = ChangedFiles(truncated = true)).whole); assertFalse(Changes(ok = true, committed = ChangedFiles(truncated = true)).whole)
+    }
+
     private val ask = """century-request: {"v":1,"id":"r1","kind":"question","title":"Which?","ask":true,"questions":[{"question":"Which?","header":"Pick","options":[{"label":"A","description":""},{"label":"B"}],"recommended":"A"}],"later":{"x":1}}"""
     private fun post(seq: Long, body: String, session: String? = "a1") = Message("m$seq", seq, if (session == null) "You · Pixel" else "Molt", session, body = body, createdAt = seq)
     private fun status(id: String) = """Answered${'\n'}century-request-status: {"v":1,"id":"$id","status":"answered","label":"A","by":"You","device":"Mac"}"""

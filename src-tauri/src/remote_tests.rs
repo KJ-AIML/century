@@ -173,8 +173,14 @@ fn every_answer_holds_the_listed_fields_and_no_folders() {
     assert!(commit(&seen).unwrap_err().contains("Something changed"));
     std::fs::remove_file(tree.join("later.txt")).unwrap();
     assert_eq!(look(), seen);
+    let time = std::fs::metadata(tree.join("b.txt")).unwrap().modified().unwrap();
     std::fs::write(tree.join("b.txt"), "owt\n").unwrap();
-    assert!(commit(&seen).unwrap_err().contains("Something changed"), "the same name and size, other text");
+    std::fs::File::options().write(true).open(tree.join("b.txt")).unwrap().set_modified(time).unwrap();
+    assert!(commit(&seen).unwrap_err().contains("Something changed"), "the same name, size and time, other text");
+    let objects = || std::process::Command::new("git").arg("-C").arg(&repo).args(["count-objects"]).output().unwrap().stdout;
+    let count = objects();
+    look();
+    assert_eq!(objects(), count, "looking writes nothing into the repository");
     git(&repo, &["checkout", "-q", "-b", "other"]);
     let there = look();
     git(&repo, &["checkout", "-q", "main"]);

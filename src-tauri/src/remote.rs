@@ -257,6 +257,9 @@ fn order(team: &Arc<Team>, core: &Arc<Controller>, relay: &str, from: &Value, op
             }
         }
     }
+    if *name == "work.status" {
+        p.insert("seen".into(), json!(true));
+    }
     let id = || p.get("sessionId").and_then(Value::as_str).ok_or("Missing sessionId.");
     match *name {
         "agent.create" => {

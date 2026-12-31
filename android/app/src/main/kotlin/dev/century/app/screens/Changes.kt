@@ -52,7 +52,7 @@ private fun all(v: Changes) = v.totals.added + v.totals.deleted > 0
             if (card == null) Review(before, null, false) else {
                 val changes = json.decodeFromJsonElement<Changes>(desk.ask(w!!.deviceId, "work.changes", id, "taskId" to JsonPrimitive(card)))
                 val after = if (before.exists) status() else before
-                Review(after, changes, changes.ok && before.seen.isNotEmpty() && before.seen == after.seen)
+                Review(after, changes, changes.whole && before.seen.isNotEmpty() && before.seen == after.seen)
             }
         } finally { reading = false }
     }
@@ -96,7 +96,7 @@ private fun all(v: Changes) = v.totals.added + v.totals.deleted > 0
             }
         } }
         if (board != null && w != null) Foot {
-            if (got.value?.sure == false && v?.ok == true && st?.exists == true && !reading) Note(if (st.seen.isEmpty()) tr("Update Century on ${w.device} to commit or merge from here.", "อัปเดต Century บน ${w.device} ก่อน จึงจะ commit หรือ merge จากที่นี่ได้") else tr("$name is still changing files. Read again to commit or merge.", "$name ยังแก้ไฟล์อยู่ อ่านใหม่ก่อน commit หรือ merge"), "info")
+            if (got.value?.sure == false && v?.ok == true && st?.exists == true && !reading) Note(if (!v.whole) tr("Not every file is shown here. Commit or merge on ${w.device}.", "ที่นี่แสดงไฟล์ไม่ครบ ให้ commit หรือ merge บน ${w.device}") else if (st.seen.isEmpty()) tr("Update Century on ${w.device} to commit or merge from here.", "อัปเดต Century บน ${w.device} ก่อน จึงจะ commit หรือ merge จากที่นี่ได้") else tr("$name is still changing files. Read again to commit or merge.", "$name ยังแก้ไฟล์อยู่ อ่านใหม่ก่อน commit หรือ merge"), "info")
             if (st?.exists == true && !st.canMerge && st.mergeBlocker.isNotBlank() && st.ahead > 0 && st.dirtyCount == 0) Note(st.mergeBlocker, "info")
             Acts {
                 Btn(tr("Ask for changes", "บอกให้แก้"), Modifier.weight(1f), icon = "chat") { sheet = "tell" }

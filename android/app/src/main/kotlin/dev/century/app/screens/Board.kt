@@ -179,11 +179,15 @@ import kotlinx.serialization.json.*
     Sheet(close) {
         Txt(tr("New work", "สั่งงานใหม่"), Type.title, modifier = Modifier.padding(bottom = 12.dp))
         Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+            // The card is made as it says here, so from then on it stays so.
+            if (made.isNotEmpty()) { Note(tr("The card is made. Only the message to ${plainName(person?.name.orEmpty())} is left.", "สร้างการ์ดแล้ว เหลือแค่ส่งข้อความถึง ${plainName(person?.name.orEmpty())}"), "check", c.okFg, Modifier.padding(bottom = 10.dp)); Txt(text) }
+            else {
             Field(text, { text = it.take(8000) }, tr("What should be done?", "อยากให้ทำอะไร"), lines = 4)
-            if (s.kept.spaces.size > 1) { Head("Space"); Chips(edge = 0.dp) { s.kept.spaces.forEach { r -> Chip(r.name, r.id == space) { if (made.isEmpty()) { space = r.id; who = "" } } } } }
+            if (s.kept.spaces.size > 1) { Head("Space"); Chips(edge = 0.dp) { s.kept.spaces.forEach { r -> Chip(r.name, r.id == space) { space = r.id; who = "" } } } }
             Head(tr("Who does it", "ใครทำ"))
             Chips(edge = 0.dp) { Chip(tr("Later", "ไว้ก่อน"), person == null) { who = "" }; here.forEach { w -> Chip(plainName(w.name) + " · " + moodWord(w.mood), w.id == who, lead = { FaceOf(w.name, size = 24.dp) }) { who = w.id } } }
             if (person != null) Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable(role = Role.Switch) { now = !now }.heightIn(min = 56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Sq("play"); Column(Modifier.weight(1f)) { Txt(tr("Start now", "เริ่มทำทันที"), Type.strong); Txt(tr("${plainName(person.name)} is told in a channel", "บอก ${plainName(person.name)} ในห้องให้เลย"), Type.small, c.fgMuted) }; Switch(now) }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Btn(if (person != null && now) tr("Give to ${plainName(person.name)}", "สั่งงาน ${plainName(person.name)}") else tr("Make the card", "สร้างการ์ด"), Modifier.fillMaxWidth(), Look.Primary, "send", enabled = text.isNotBlank(), busy = act.busy != null) { act.go {
@@ -193,6 +197,7 @@ import kotlinx.serialization.json.*
                 *listOfNotNull(d?.channels?.firstOrNull { it.kind == "board" }?.let { "channelId" to JsonPrimitive(it.id) }).toTypedArray())
             made = ((got as? JsonObject)?.get("card") as? JsonObject)?.get("id")?.jsonPrimitive?.content.orEmpty() }
             val room = person?.let { s.roomsOf(listOf(space), it.id).firstOrNull() }
+            if (person != null && now && room == null) throw OrderError(tr("The card is made, but this Space has no channel to tell ${plainName(person.name)} in.", "สร้างการ์ดแล้ว แต่ Space นี้ไม่มีห้องให้ส่งถึง ${plainName(person.name)}"))
             if (person != null && now && room != null) tell(desk, s, person, space, room.second.id, text.trim() + if (made.isNotEmpty()) "\n\n" + tr("Card: ", "การ์ด: ") + made else "")
             val id = made; close(); if (id.isNotEmpty()) nav.open(Go.Card(space, id))
         } }

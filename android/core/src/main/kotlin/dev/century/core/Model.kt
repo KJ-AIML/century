@@ -107,6 +107,8 @@ val JsonElement?.on: Boolean get() = (this as? JsonPrimitive)?.content.let { it 
 @Serializable data class Totals(val added: Int = 0, val deleted: Int = 0, val files: Int = 0)
 /** `work.changes`. `ok` false: `title` and `reason` say why there is nothing to compare. */
 @Serializable data class Changes(val ok: Boolean = false, val title: String = "", val reason: String = "", val branch: String = "", val head: String = "", val committed: ChangedFiles = ChangedFiles(), val staged: ChangedFiles = ChangedFiles(), val unstaged: ChangedFiles = ChangedFiles(), val untracked: ChangedFiles = ChangedFiles(), val totals: Totals = Totals()) {
+    /** Every changed file is in it. Only then it is a ground to commit or merge on. */
+    val whole get() = ok && listOf(committed, staged, unstaged, untracked).none { it.truncated }
     val all get() = listOf("committed" to committed, "staged" to staged, "unstaged" to unstaged, "untracked" to untracked).flatMap { (s, l) -> l.files.map { s to it } }
 }
 @Serializable data class DiffLine(val t: String = " ", val o: Int? = null, val n: Int? = null, val s: String = "")

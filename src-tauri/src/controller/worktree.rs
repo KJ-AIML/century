@@ -36,6 +36,10 @@ pub(super) fn plan(repo: &Path, label: &str) -> Result<(PathBuf, String), String
 
 /// Single hidden-window git runner shared across worktrees, repo cloning, and auto checkpoints.
 pub(crate) fn git_command(cwd: Option<&Path>, args: &[&str], non_interactive: bool) -> Result<Output, String> {
+    git_command_env(cwd, args, non_interactive, &[])
+}
+
+fn git_command_env(cwd: Option<&Path>, args: &[&str], non_interactive: bool, env: &[(&str, std::ffi::OsString)]) -> Result<Output, String> {
     let mut command = Command::new("git");
     #[cfg(windows)]
     {
@@ -49,6 +53,7 @@ pub(crate) fn git_command(cwd: Option<&Path>, args: &[&str], non_interactive: bo
         command.arg("-C").arg(dir);
     }
     command
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .args(args)
         .output()
         .map_err(|e| format!("Git is needed for this operation: {e}"))
@@ -613,50 +618,79 @@ pub(super) fn status(repo: &Path, tree: &Path, branch: &str) -> Result<Value, St
         "stat": stat,
         "canMerge": merge_blocker.is_none(),
         "mergeBlocker": merge_blocker,
-        "seen": seen(repo, tree, &base, branch).ok().filter(|_| !base.is_empty()),
     }))
 }
 
-/// Names exactly what `status` showed: both branches with their commits, and each file that is not
-/// committed with its size and time. An order from another device sends it back, so nothing is committed
-/// or merged that was not on its screen.
-fn seen(repo: &Path, tree: &Path, base: &str, branch: &str) -> Result<String, String> {
+const CHANGED: &str = "Something changed after you looked at these files. Nothing was done. Read them again first.";
+
+/// A path Git names, from the worktree's folder.
+fn git_path(tree: &Path, name: &str) -> Result<PathBuf, String> {
+    Ok(tree.join(git_readonly(tree, &["rev-parse", "--git-path", name])?))
+}
+
+/// The Git tree that committing everything here would make. Built with an index and an object folder of its
+/// own, so looking writes nothing into the repository.
+fn tree_to_commit(tree: &Path) -> Result<String, String> {
+    let own = tempfile::tempdir().map_err(|e| format!("Could not make a temporary folder: {e}"))?;
+    let index = own.path().join("index");
+    let real = git_path(tree, "index")?;
+    if real.is_file() {
+        std::fs::copy(&real, &index).map_err(|e| format!("Could not read the Git index: {e}"))?;
+    }
+    let objects = own.path().join("objects");
+    std::fs::create_dir(&objects).map_err(|e| format!("Could not make a temporary folder: {e}"))?;
+    let env = [
+        ("GIT_INDEX_FILE", index.into_os_string()),
+        ("GIT_OBJECT_DIRECTORY", objects.into_os_string()),
+        ("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_path(tree, "objects")?.into_os_string()),
+    ];
+    for args in [&["add", "-A"][..], &["write-tree"]] {
+        let out = git_command_env(Some(tree), args, true, &env)?;
+        if !out.status.success() {
+            return Err(format!("Could not read the state of this worktree: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        if args[0] == "write-tree" {
+            return Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned());
+        }
+    }
+    unreachable!()
+}
+
+/// Names exactly what `status` showed: both branches with their commits, and the content of every file as
+/// `made`. An order from another device sends it back, so nothing is committed or merged that was not on
+/// its screen.
+fn print(repo: &Path, tree: &Path, branch: &str, made: &str) -> Result<String, String> {
     use sha2::{Digest, Sha256};
-    let list = git_command(Some(tree), &["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall"], true)?;
-    if !list.status.success() {
-        return Err("Could not read the state of this worktree.".into());
-    }
-    let mut hash = Sha256::new();
-    let mut put = |part: &[u8]| {
-        hash.update((part.len() as u64).to_le_bytes());
-        hash.update(part);
-    };
-    put(base.as_bytes());
-    put(branch.as_bytes());
+    let base = base_branch(repo)?;
+    let mut parts = vec![base, branch.to_owned(), made.to_owned()];
     for (dir, name) in [(repo, "HEAD"), (tree, "HEAD"), (repo, branch)] {
-        put(git_readonly(dir, &["rev-parse", "--verify", name])?.as_bytes());
+        parts.push(git_readonly(dir, &["rev-parse", "--verify", name])?);
     }
-    put(git_readonly(tree, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default().as_bytes());
-    put(&list.stdout);
-    // A renamed file's old name comes as an entry of its own, without a state. It is gone then, as it should be.
-    for entry in list.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()) {
-        let name = String::from_utf8_lossy(entry.get(3..).unwrap_or_default()).into_owned();
-        let Ok(file) = std::fs::symlink_metadata(tree.join(name)) else {
-            put(b"gone");
-            continue;
-        };
-        let time = file.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-        put(format!("{} {time}", file.len()).as_bytes());
-    }
-    Ok(format!("{:x}", hash.finalize()))
+    parts.push(git_readonly(tree, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default());
+    Ok(format!("{:x}", Sha256::digest(parts.join("\n").as_bytes())))
+}
+
+pub(super) fn seen(repo: &Path, tree: &Path, branch: &str) -> Result<String, String> {
+    print(repo, tree, branch, &tree_to_commit(tree)?)
 }
 
 /// Refuses when anything changed since `expected` was shown.
 pub(super) fn still(repo: &Path, tree: &Path, branch: &str, expected: &str) -> Result<(), String> {
-    if seen(repo, tree, &base_branch(repo)?, branch)? == expected {
+    if seen(repo, tree, branch)? == expected { Ok(()) } else { Err(CHANGED.into()) }
+}
+
+/// Stages everything, but only as `expected`: what an agent writes in this very moment is not taken along.
+/// Otherwise the index is put back.
+fn stage_as(repo: &Path, tree: &Path, branch: &str, expected: &str) -> Result<(), String> {
+    still(repo, tree, branch, expected)?;
+    let index = git_path(tree, "index")?;
+    let before = std::fs::read(&index).map_err(|e| format!("Could not read the Git index: {e}"))?;
+    let staged = git(tree, &["add", "-A"]).and_then(|_| git(tree, &["write-tree"])).and_then(|made| print(repo, tree, branch, &made));
+    if staged.as_deref() == Ok(expected) {
         return Ok(());
     }
-    Err("Something changed after you looked at these files. Nothing was done. Read them again first.".into())
+    std::fs::write(&index, before).map_err(|e| format!("Could not put the Git index back: {e}"))?;
+    Err(staged.err().unwrap_or_else(|| CHANGED.into()))
 }
 
 fn clamp_utf8(mut text: String, max_bytes: usize) -> (String, bool) {
@@ -833,8 +867,9 @@ pub(super) fn merge(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Str
     }))
 }
 
-/// Stage and commit all uncommitted files inside the session's isolated worktree.
-pub(super) fn commit(tree: &Path, branch: &str, message: &str) -> Result<Value, String> {
+/// Stage and commit all uncommitted files inside the session's isolated worktree. `expected`: only as
+/// [`seen`] named them, with the main repository.
+pub(super) fn commit(tree: &Path, branch: &str, message: &str, expected: Option<(&Path, &str)>) -> Result<Value, String> {
     if !tree.is_dir() {
         return Err("This session's worktree folder no longer exists on disk.".into());
     }
@@ -852,7 +887,10 @@ pub(super) fn commit(tree: &Path, branch: &str, message: &str) -> Result<Value, 
     if dirty.is_empty() {
         return Err("No uncommitted changes to commit in this worktree.".into());
     }
-    git(tree, &["add", "-A"])?;
+    match expected {
+        Some((repo, seen)) => stage_as(repo, tree, branch, seen)?,
+        None => drop(git(tree, &["add", "-A"])?),
+    }
     if let Err(err) = git(tree, &["commit", "-m", msg]) {
         if err.to_ascii_lowercase().contains("please tell me who you are")
             || err.to_ascii_lowercase().contains("author identity unknown")
@@ -1095,7 +1133,7 @@ mod tests {
         assert_eq!(st0["ahead"], 0);
         assert_eq!(st0["dirtyCount"], 0);
         assert_eq!(st0["canMerge"], false);
-        assert!(commit(&tree, &branch, "nothing here").unwrap_err().contains("No uncommitted"));
+        assert!(commit(&tree, &branch, "nothing here", None).unwrap_err().contains("No uncommitted"));
 
         // 2. Uncommitted edit blocks merge & safe remove, and shows up in diff().
         std::fs::write(tree.join("feature.txt"), "hello world\n").unwrap();
@@ -1109,8 +1147,8 @@ mod tests {
         assert!(d1_body.contains("hello world"), "untracked new text file content should be previewed in diff");
 
         // 3. Commit in worktree via worktree::commit -> ahead=1, canMerge=true, safe remove still refuses unmerged commit.
-        assert!(commit(&tree, &branch, "   ").unwrap_err().contains("commit message"));
-        let committed = commit(&tree, &branch, "add feature").unwrap();
+        assert!(commit(&tree, &branch, "   ", None).unwrap_err().contains("commit message"));
+        let committed = commit(&tree, &branch, "add feature", None).unwrap();
         assert_eq!(committed["committed"], true);
         assert_eq!(committed["fileCount"], 1);
         let st2 = status(&repo, &tree, &branch).unwrap();
