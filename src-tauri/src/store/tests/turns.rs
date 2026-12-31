@@ -394,7 +394,7 @@ fn a_synced_post_follows_the_route_its_device_wrote() {
         params![field(&card, "id"), field(&wings, "id")],
     ).unwrap();
     let ids = ["31111111-1111-4111-8111-111111111111", "32222222-2222-4222-8222-222222222222",
-        "33333333-3333-4333-8333-333333333333", "34444444-4444-4444-8444-444444444444"];
+        "33333333-3333-4333-8333-333333333333", "34444444-4444-4444-8444-444444444444", "35555555-5555-4555-8555-555555555555"];
     let post = |seq: i64, id: &str, body: String| json!({"id": id, "seq": seq, "taskId": "room-1", "author": "You · Mac",
         "sessionId": null, "recipientId": null, "replyTo": null, "kind": "question", "body": body, "createdAt": seq});
     let route = |to: Value, by: &str| format!("\ncentury-route: {}", json!({"v": 1, "to": to, "by": by}));
@@ -407,9 +407,11 @@ fn a_synced_post_follows_the_route_its_device_wrote() {
             post(2, ids[1], format!("Anyone?{}", route(json!([]), "ask"))),
             post(3, ids[2], format!("Asked Wings to take this.\ncentury-turn: {}", json!({"v": 1, "id": ids[1], "to": [wings["id"]], "everyone": false}))),
             post(4, ids[3], format!("tests fail{}", route(json!([wings["id"]]), "rule"))),
+            // The phone app's reply to an agent's post (android/core/.../Turns.kt).
+            post(5, ids[4], format!("> Loki: Done, ask Wings\n\nand the title{}", route(json!([wings["id"]]), "mention"))),
         ]});
     store.team("team-import", &json!({"taskId": card["id"], "sessionId": wings["id"], "page": page})).unwrap();
-    assert_eq!(inbox_ids(&store, field(&wings, "id")), vec![ids[1].to_owned(), ids[3].to_owned()]);
+    assert_eq!(inbox_ids(&store, field(&wings, "id")), vec![ids[1].to_owned(), ids[3].to_owned(), ids[4].to_owned()]);
     let thread = store.apply("task.thread", json!({"taskId": card["id"]})).unwrap();
     let rows = thread.as_array().unwrap();
     assert_eq!(rows[0]["body"], "write the docs");

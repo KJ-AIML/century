@@ -41,6 +41,8 @@ imagesize = "0.13"
 regex = "1"
 tauri-plugin-notification = "~2.8.1"
 tauri-plugin-updater = "=2.14.1"
+# The QR code that signs a phone in (store/relay_profiles/phone.rs). No dependencies of its own.
+qrcodegen = "1.8"
 keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 ureq = "3.5.1"
 # The live link between the owner's devices (src/remote.rs). The TLS crates are ones the updater and ureq already bring.

@@ -152,7 +152,7 @@ fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Valu
             return team.store().relay_migration(op, &payload);
         }
         "relay.list" | "relay.add" | "relay.test" | "relay.rename" | "relay.rotate"
-        | "relay.disconnect" | "relay.retry" | "relay.remove" => {
+        | "relay.disconnect" | "relay.retry" | "relay.remove" | "relay.phoneCode" => {
             return team.store().relay_profile(op, &payload);
         }
         "desktop.teamRelayInvite" => return team.relay_invite(&payload),

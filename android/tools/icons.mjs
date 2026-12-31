@@ -16,6 +16,13 @@ const shape = (tag) => {
   if (tag.startsWith("<rect")) { const x = num(tag, "x"), y = num(tag, "y"), w = num(tag, "width"), h = num(tag, "height"), r = num(tag, "rx"), c = (a, b) => (r ? `a${r} ${r} 0 0 1 ${a} ${b}` : ""); return `M${x + r} ${y}h${w - 2 * r}${c(r, r)}v${h - 2 * r}${c(-r, r)}h${2 * r - w}${c(-r, -r)}v${2 * r - h}${c(r, -r)}z`; }
   throw new Error("Unknown shape: " + tag);
 };
+// Only the phone needs these.
+Object.assign(paths, {
+  at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v6h-6v-2M18 18h2"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+});
+NAMES.push("at", "qr", "camera");
 const missing = NAMES.filter((n) => !paths[n]); if (missing.length) console.log("not in the app:", missing.join(", "));
 const rows = NAMES.filter((n) => paths[n]).map((n) => `    "${n}" to "${[...paths[n].matchAll(/<\w+[^>]*>/g)].map((m) => shape(m[0])).join("")}",`);
 writeFileSync(join(out, "IconPaths.kt"), `package dev.century.app.ui\n\n// Written by android/tools/icons.mjs from ui/visuals.js. Do not edit.\ninternal val ICON_PATHS: Map<String, String> = mapOf(\n${rows.join("\n")}\n)\n`);

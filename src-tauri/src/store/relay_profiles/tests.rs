@@ -283,3 +283,28 @@ fn redirect_is_not_followed() {
         std::io::ErrorKind::WouldBlock
     );
 }
+
+#[test]
+fn a_phone_code_is_a_picture_for_a_connected_relay_only() {
+    let store = fixture();
+    let v = Fake::default();
+    let call = |op, p| store.profiles(op, &p, &v, ok);
+    let rows = call("relay.add", json!({"label":"Home","origin":"https://example.org","secret":"credential-one"})).unwrap();
+    let id = field(&rows[0], "id");
+    let before = call("relay.list", json!({})).unwrap();
+    let code = call("relay.phoneCode", json!({"id":id,"generation":1})).unwrap();
+    assert!(!code.to_string().contains("credential-one"));
+    assert!(code["size"].as_i64().unwrap() >= 21);
+    // The corner square every QR code starts with: seven modules wide.
+    assert!(field(&code, "path").starts_with("M0 0h7v1h-7z"));
+    assert_eq!(call("relay.list", json!({})).unwrap(), before);
+
+    assert!(call("relay.phoneCode", json!({"id":id,"generation":2})).is_err());
+    v.locked.set(true);
+    assert_eq!(call("relay.phoneCode", json!({"id":id})).unwrap_err().to_string(), LOCKED);
+    v.locked.set(false);
+    call("relay.disconnect", json!({"id":id})).unwrap();
+    assert!(call("relay.phoneCode", json!({"id":id})).is_err());
+    // The longest name and password a relay can have still fit.
+    assert!(phone::code(&format!("https://{}.example", "a".repeat(200)), &"ก".repeat(80), &"p".repeat(1200)).is_ok());
+}

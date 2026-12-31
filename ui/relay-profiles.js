@@ -22,7 +22,7 @@ export function profilePanel(state) {
     return `<div class="rp-row ${ok ? "rp-ok" : "rp-off"}">
       <i></i><div class="rp-data"><div><b>${esc(r.label)}</b><span>${statuses[r.state] || statuses.disconnected}</span></div>
       <code>${esc(r.origin)}</code><small>${esc(detail)}</small></div>
-      <div class="rp-actions">${ok ? "" : button("retry",t("Retry","ลองอีกครั้ง"),r.id)}
+      <div class="rp-actions">${ok ? button("phone",t("Add phone…","เพิ่มมือถือ…"),r.id) : button("retry",t("Retry","ลองอีกครั้ง"),r.id)}
       ${button("edit",t("Edit","แก้ไข"),r.id)}${button("remove",t("Remove","นำออก"),r.id,"is-danger")}</div></div>`;
   }).join("");
   return {
@@ -94,6 +94,67 @@ export function profileDialog(state, mode, row) {
       ${blocked && count ? `<button type="button" class="rp-remove-link" data-rp="review-removal">${t("Remove and take these Spaces offline…","นำรีเลย์ออกและให้ Space เหล่านี้ออฟไลน์…")}</button>` : ""}</form>`;
 }
 
+const CODE_SECONDS = 60;
+
+/** Signs a phone in: a warning, then the QR code for a minute. The code is the relay's secret, so it
+ *  lives in this dialog only and goes when the time is up, the dialog closes or the window is hidden. */
+export function phoneDialog(state, row, code, note = "") {
+  const t = language(state);
+  const head = `<header><h2 id="rp-title">${t("Add a phone to ","เพิ่มมือถือเข้า ")}${esc(row.label)}</h2><button type="button" data-rp="close" aria-label="${t("Close","ปิด")}">${icon("x",14)}</button></header>`;
+  if (!code) return `<form>${head}<p>${note || t("Scan a QR code in the Century phone app instead of typing the URL and secret.","สแกน QR จากแอป Century บนมือถือ ไม่ต้องพิมพ์ URL และรหัสลับเอง")}</p>
+    <div class="rp-info rp-warn"><b>${t("This QR code holds the relay’s secret","QR นี้มีรหัสลับของรีเลย์อยู่")}</b>
+    ${t("Anyone who scans or photographs it can open every Space on this relay, and control computers that accept orders. Show it when nobody else can see your screen and you are not sharing it.",
+      "ใครสแกนหรือถ่ายรูปไว้จะเข้าได้ทุก Space ในรีเลย์นี้ และสั่งเครื่องที่เปิดรับคำสั่งได้ เปิดเมื่อไม่มีคนอื่นเห็นจอ และไม่ได้แชร์หน้าจออยู่")}</div>
+    <div role="alert"></div><footer><button type="button" data-rp="close">${t("Cancel","ยกเลิก")}</button>
+      <button class="rp-save">${t("Show QR code","แสดง QR")}</button></footer></form>`;
+  const n = Number(code.size) + 8, steps = [t("Open Century on your phone","เปิด Century บนมือถือ"), t("Tap “Scan QR from computer”","แตะ “สแกน QR จากคอม”"), t("Point it at this screen","ส่องมาที่จอนี้")];
+  return `<form>${head}<div class="rp-code">
+    <svg viewBox="-4 -4 ${n} ${n}" role="img" aria-label="${t("QR code","QR code")}" shape-rendering="crispEdges"><path d="${esc(code.path)}"/></svg>
+    <div><ol>${steps.map(s => `<li>${s}</li>`).join("")}</ol><p data-rp-left>${codeLeft(t,CODE_SECONDS)}</p></div></div>
+    <p>${t("To control agents from the phone too, turn on “Let my phone and other computers control this one” on this page.",
+      "อยากสั่งเอเจนต์จากมือถือด้วย ให้เปิด “ให้มือถือและเครื่องอื่นของฉันสั่งเครื่องนี้” ในหน้านี้")}</p>
+    <footer><button type="button" class="rp-save" data-rp="close">${t("Done","เสร็จแล้ว")}</button></footer></form>`;
+}
+const codeLeft = (t, n) => t(`Hides in ${n} ${n === 1 ? "second" : "seconds"}`, `ซ่อนเองใน ${n} วินาที`);
+
+function addPhone(state, button, row, invoke) {
+  const t = language(state), dialog = document.createElement("dialog");
+  dialog.className = "rp-dialog";
+  dialog.setAttribute("aria-labelledby", "rp-title");
+  let timer = 0;
+  const hide = () => { clearInterval(timer); timer = 0; };
+  const start = note => { hide(); dialog.innerHTML = phoneDialog(state,row,null,note); dialog.querySelector(".rp-save").focus(); };
+  const away = () => { if (document.hidden && timer) start(t("The QR code is hidden. Show it again when you are ready.","ซ่อน QR แล้ว แสดงใหม่ได้เมื่อพร้อม")); };
+  document.addEventListener("visibilitychange", away);
+  dialog.onclose = () => { hide(); document.removeEventListener("visibilitychange", away); dialog.remove(); button.focus(); };
+  dialog.onclick = e => { if (e.target.closest("[data-rp=close]")) { e.stopPropagation(); dialog.close(); } };
+  dialog.onsubmit = async e => {
+    e.preventDefault(); e.stopPropagation();
+    const form = dialog.querySelector("form");
+    if (form.inert || timer) return;
+    form.inert = true;
+    try {
+      const code = await invoke("relay.phoneCode",{id:row.id,generation:row.generation});
+      if (!dialog.open) return;
+      if (document.hidden) return start();
+      dialog.innerHTML = phoneDialog(state,row,code);
+      dialog.querySelector(".rp-save").focus();
+      const until = Date.now() + CODE_SECONDS * 1000;
+      timer = setInterval(() => {
+        const left = Math.ceil((until - Date.now()) / 1000);
+        if (left > 0) dialog.querySelector("[data-rp-left]").textContent = codeLeft(t,left);
+        else start(t("The QR code is hidden. Show it again when you are ready.","ซ่อน QR แล้ว แสดงใหม่ได้เมื่อพร้อม"));
+      }, 1000);
+    } catch (err) {
+      form.inert = false;
+      form.querySelector("[role=alert]").textContent = String(err?.message || err);
+    }
+  };
+  document.body.append(dialog);
+  start();
+  dialog.showModal();
+}
+
 // Keep credentials in the transient native dialog. Never put them in drafts, settings or a snapshot.
 export async function profileAction(state, button, invoke, paint) {
   const mode = button.dataset.act.slice(8), t = language(state);
@@ -102,6 +163,7 @@ export async function profileAction(state, button, invoke, paint) {
   const ref = row ? {id:row.id, generation:row.generation} : {};
   const update = rows => { state.relayProfiles = rows; paint(); };
   if (mode === "retry") return update(await invoke("relay.retry", ref));
+  if (mode === "phone") return addPhone(state, button, row, invoke);
   const dialog = document.createElement("dialog");
   dialog.className = "rp-dialog";
   dialog.setAttribute("aria-labelledby", "rp-title");

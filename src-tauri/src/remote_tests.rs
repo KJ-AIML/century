@@ -54,7 +54,7 @@ fn nothing_is_done_for_another_device_until_the_owner_turns_it_on() {
 fn only_the_listed_actions_exist() {
     let r = rig();
     r.on();
-    for op in ["desktop.remoteSet", "desktop.spaceSecretGet", "relay.list", "relay.add", "file.save", "project.remove", "session.delete", "snapshot",
+    for op in ["desktop.remoteSet", "desktop.spaceSecretGet", "relay.list", "relay.add", "relay.phoneCode", "file.save", "project.remove", "session.delete", "snapshot",
         "terminal.open", "terminal.write", "workspace.create", "worktree.remove", "desktop.spaceFileSave", "", "session.reopen"] {
         assert!(r.ask(op, json!({"sessionId": r.agent, "workspaceId": r.ws, "on": true})).unwrap_err().contains("does not do that"), "{op}");
     }

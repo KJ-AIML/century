@@ -66,3 +66,12 @@ dialog.rm-dialog {width:min(584px,94vw)}
 .rp-deps b::before {content:"";display:inline-block;vertical-align:middle;margin-right:10px;width:18px;height:18px;border-radius:5px;background:var(--accent)}
 .rp-deps div:nth-child(3n+2) b::before {background:var(--info-fg)}
 .rp-deps div:nth-child(3n+3) b::before {background:var(--ok-fg)}
+.rp-info.rp-warn {border-color:var(--warn-border);background:var(--warn-bg)}
+.rp-info.rp-warn b {color:var(--warn-fg)}
+.rp-code {display:flex;align-items:center;gap:24px;margin-bottom:18px;flex-wrap:wrap}
+/* Black on white in every theme, or a camera cannot read it. */
+.rp-code svg {flex:none;width:232px;height:232px;border-radius:8px;background:#fff;fill:#0a0a0b}
+.rp-code > div {flex:1 1 160px;min-width:0}
+.rp-code ol {margin:0 0 20px;padding:0 0 0 18px;font-size:14px;line-height:21px;color:var(--fg-default)}
+.rp-code li + li {margin-top:12px}
+.rp-code li::marker {color:var(--fg-muted)}
