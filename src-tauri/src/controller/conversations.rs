@@ -79,6 +79,15 @@ impl Controller {
                 }
             }
         }
+        // Back on an agy CLI account: its conversation goes on, whatever happened on the other one.
+        // Not when the owner asked for a new one with a summary.
+        if start == Start::New && !p.handoff {
+            let had = self.store.apply("conversation.get", json!({"sessionId": id}))?;
+            if had["moved"] == true && had["id"].as_str().is_some_and(|c| !c.is_empty()) {
+                p.resume = had["id"].as_str().map(str::to_owned);
+                p.returned = true;
+            }
+        }
         // A .cmd shim gets no arguments (native_console.rs), so no ID either.
         let pi = exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("pi")) && crate::native_console::supports_kickoff(exe);
         if pi && p.resume.is_none() && crate::native_console::lists_flag(exe, "--session-id") {

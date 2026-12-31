@@ -62,6 +62,8 @@ const MARKERS: &[&str] = &[
     "ANTIGRAVITY_LS_VERSION",
     "ANTIGRAVITY_PROJECT_ID",
     "ANTIGRAVITY_SOURCE_METADATA",
+    // AGY Swap: the account of the terminal Century was started from.
+    "AGSWITCH_PROFILE_HOME",
 ];
 
 const MARKER_PREFIXES: &[&str] = &[

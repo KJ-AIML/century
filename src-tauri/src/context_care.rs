@@ -26,6 +26,9 @@ pub const HANDOFF_POINTER: &str = "Century restarted you in a fresh session beca
 /// conversation (store/conversations.rs).
 pub const CONTINUED_POINTER: &str = "Century was closed and opened again, and this is your own earlier conversation, continued. Commands, waits and subagents that were running have stopped. First check what you had promised or left unfinished, look at its real state now because it may have changed, and finish it. A row marked handled was read, which does not mean its work is done.";
 
+/// Back on an agy CLI account it used before (store/conversations.rs): that conversation goes on.
+pub const RETURNED_POINTER: &str = "The owner put you back on an account you used before, and this is your own earlier conversation there, continued. You may have worked on another account since: your cards, channels and inbox say what happened. Check what you had promised or left unfinished, look at its real state now, and finish it. A row marked handled was read, which does not mean its work is done.";
+
 /// The same, when the earlier conversation could not be continued: the summary stands in for it.
 pub const REOPENED_POINTER: &str = "Century was closed and opened again, and your earlier conversation could not be continued: you are the same agent with the same name, cards and channels. First run century-board handoff to read the summary of what came before, check what you had promised or left unfinished, and finish it. A row marked handled was read, which does not mean its work is done.";
 

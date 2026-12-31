@@ -804,6 +804,9 @@ impl Controller {
                 }
                 tuning(&self.store.apply("session.configure", cfg)?)
             };
+            if let Some(account) = p["agyAccount"].as_str().filter(|a| !a.is_empty()) {
+                self.store.apply("agent.profile.set", json!({"sessionId": id, "agyAccount": account}))?;
+            }
             if let Some((tree, branch)) = &own_worktree {
                 self.store.apply(
                     "session.worktree",

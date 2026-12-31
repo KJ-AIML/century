@@ -584,11 +584,15 @@ fn each_json_line(path: &Path, mut handle: impl FnMut(&Value)) {
 // ---------------------------------------------------------------------------
 
 fn scan_agy(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>, surfaces: &mut BTreeSet<&'static str>) {
-    let roots = [
+    let mut roots = vec![
         ("Desktop", home.join(".gemini").join("antigravity").join("brain")),
         ("IDE", home.join(".gemini").join("antigravity-ide").join("brain")),
         ("CLI", home.join(".gemini").join("antigravity-cli").join("brain")),
     ];
+    // Agents on another agy CLI account (crate::agy_accounts) write to that account's own home.
+    for profile in crate::agy_accounts::homes(home) {
+        roots.push(("CLI", profile.join(".gemini").join("antigravity-cli").join("brain")));
+    }
     let mut files: Vec<(i64, &'static str, PathBuf)> = Vec::new();
     for (surface, brain) in roots {
         let Ok(entries) = fs::read_dir(&brain) else {

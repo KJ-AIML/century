@@ -443,6 +443,24 @@ fn an_agent_that_ran_when_century_closed_continues_whoever_starts_it() {
     ask("context.state", json!({"state": "full", "reason": "Prompt is too long"}));
     assert!(launch(again).reopened);
     assert_eq!(ask("context.get", json!({}))["state"], "");
+    // Agy back on an account it used before: that conversation goes on, but not over a summary.
+    let vega = store.apply("session.create", json!({"workspaceId":ws["id"],"name":"Vega","provider":"Agy","mode":"linked","locator":"t"})).unwrap();
+    let vid = vega["id"].as_str().unwrap();
+    let agy = std::path::Path::new("/nowhere/agy");
+    let start = |p| controller.with_conversation(vid, agy, Start::New, p).unwrap().unwrap();
+    let on = |account: &str| store.apply("agent.profile.set", json!({"sessionId": vid, "agyAccount": account})).unwrap();
+    store.apply("conversation.start", json!({"sessionId": vid, "id": "main-conversation"})).unwrap();
+    on("beck");
+    assert_eq!(start(None).resume, None, "a new account starts a new one");
+    on("");
+    assert_eq!(start(Some(crate::agent_launch::Prepared { handoff: true, ..Default::default() })).resume, None);
+    store.apply("conversation.start", json!({"sessionId": vid, "id": "main-conversation"})).unwrap();
+    on("beck");
+    start(None);
+    on("");
+    let p = start(None);
+    assert_eq!((p.resume.as_deref(), p.lead()), (Some("main-conversation"), Some(crate::context_care::RETURNED_POINTER)));
+    assert_eq!(start(None).resume, None, "the next start on the same account is empty, as before");
     // Up since Century opened, or ended by the owner: the next start is empty.
     controller.mark_running(id, true);
     assert_eq!(controller.start_for(id), Start::New);
