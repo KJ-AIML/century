@@ -126,8 +126,9 @@ fn heli_command(actions: &[String], folders: &[String], minutes: Option<i64>, wi
 }
 
 /// `path` as a real folder inside one of the agent's own folders (`own` as the project names them,
-/// `roots` as they are on disk). The text is checked first: nothing outside them is looked up, so a
-/// request can't make Century contact a network share.
+/// `roots` as they are on disk). The text is checked first, so a path that openly names another
+/// place (a network share) is refused without a lookup. A link inside the project is still followed
+/// to see where it leads, and refused when that is outside.
 fn inside(path: &str, own: &[&str], roots: &[PathBuf]) -> Result<PathBuf, String> {
     let folder = Path::new(path);
     if !folder.is_absolute() {
