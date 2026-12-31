@@ -254,6 +254,56 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     }
     let task = required(p, "taskId", 160)?;
     match op {
+        // Files of the posts this link sends next that its room does not have: they were added
+        // before the card was linked (or in another room), so they were never uploaded there.
+        "attachment-waiting" => {
+            let room = required(p, "roomId", 160)?;
+            let mut out: Vec<Value> = Vec::new();
+            for post in team_mirror::outbox(db, task, required(p, "sessionId", 160)?)?.as_array().into_iter().flatten() {
+                for item in post["attachments"].as_array().into_iter().flatten() {
+                    let Some(mut row) = query(db, ROW, "WHERE task_id=?1 AND id=?2 AND remote=0 AND room_id IS NOT ?3",
+                        params![task, field(item, "id"), room])?.pop() else { continue };
+                    if out.iter().any(|o| o["id"] == row["id"]) { continue; }
+                    if post["quotePart"] == true { row["excerptPost"] = post["id"].clone(); }
+                    out.push(row);
+                }
+            }
+            Ok(json!(out))
+        }
+        // The posts not sent yet name the uploaded file (`to`). Without `to` the file is gone from
+        // this device, and they go out without it. The old row stays for a window that still shows it.
+        "attachment-moved" => {
+            let from = required(p, "id", 64)?;
+            let to = optional(p, "to", 64)?;
+            if let Some(to) = to {
+                if !valid_id(to) { return Err("Invalid attachment ID.".into()); }
+                db.execute(
+                    "INSERT INTO chat_attachments(task_id,id,kind,name,mime,size,w,h,sha256,room_id,remote,created_at)
+                     SELECT task_id,?3,kind,name,mime,size,w,h,sha256,?4,0,created_at FROM chat_attachments WHERE task_id=?1 AND id=?2
+                     ON CONFLICT(task_id,id) DO UPDATE SET room_id=excluded.room_id,remote=0",
+                    params![task, from, to, required(p, "roomId", 160)?])?;
+            }
+            let posts = query(db, MESSAGES, "AS m WHERE task_id=?1 AND EXISTS(SELECT 1 FROM json_each(m.attachments) a
+                WHERE json_extract(a.value,'$.id')=?2) AND NOT EXISTS(SELECT 1 FROM team_seen s WHERE s.task_id=?1 AND s.message_id=m.id)",
+                params![task, from])?;
+            for post in posts {
+                let mut items = post["attachments"].as_array().cloned().unwrap_or_default();
+                let lost = items.iter().find(|i| i["id"] == from).map(|i| field(i, "name").to_owned()).unwrap_or_default();
+                match to {
+                    Some(to) => items.iter_mut().filter(|i| i["id"] == from).for_each(|i| i["id"] = json!(to)),
+                    None => items.retain(|i| i["id"] != from),
+                }
+                let list = (!items.is_empty()).then(|| json!(items).to_string());
+                // A post of only that file still needs words.
+                db.execute("UPDATE messages SET attachments=?2,body=CASE WHEN trim(body)='' AND ?2 IS NULL THEN ?3 ELSE body END WHERE id=?1",
+                    params![field(&post, "id"), list, lost])?;
+                if let Some(to) = to {
+                    db.execute("UPDATE messages SET anchor=json_set(anchor,'$.attachmentId',?3) WHERE task_id=?1
+                        AND json_extract(anchor,'$.attachmentId')=?2 AND quote_of=?4", params![task, from, to, field(&post, "id")])?;
+                }
+            }
+            Ok(Value::Null)
+        }
         "attachment-unstage" => {
             let id = required(p,"id",64)?;
             let row = query(db, ROW, "WHERE task_id=?1 AND id=?2 AND remote=0
