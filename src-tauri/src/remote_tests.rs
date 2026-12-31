@@ -162,12 +162,42 @@ fn every_answer_holds_the_listed_fields_and_no_folders() {
     // Pi may not be on this computer: then it is the error that must be clean.
     let made = made.unwrap_or_else(|e| json!(e));
     no_folders(&r, &made);
-    let commit = r.ask("work.commit", json!({"sessionId": r.agent, "message": "two"}));
-    no_folders(&r, &commit.unwrap_or_else(|e| json!(e)));
+    // Only what was shown is committed: without that, or after a new file, a change or another main branch, nothing is written.
+    let head = || std::process::Command::new("git").arg("-C").arg(&tree).args(["rev-parse", "HEAD"]).output().unwrap().stdout;
+    let (before, seen) = (head(), status["seen"].clone());
+    let commit = |seen: &Value| r.ask("work.commit", json!({"sessionId": r.agent, "message": "two", "seen": seen}));
+    let look = || r.ask("work.status", json!({"sessionId": r.agent})).unwrap()["seen"].clone();
+    assert_eq!(look(), seen, "looking changes nothing");
+    assert!(commit(&Value::Null).unwrap_err().contains("Read the changed files"));
+    std::fs::write(tree.join("later.txt"), "x").unwrap();
+    assert!(commit(&seen).unwrap_err().contains("Something changed"));
+    std::fs::remove_file(tree.join("later.txt")).unwrap();
+    assert_eq!(look(), seen);
+    std::fs::write(tree.join("b.txt"), "owt\n").unwrap();
+    assert!(commit(&seen).unwrap_err().contains("Something changed"), "the same name and size, other text");
+    git(&repo, &["checkout", "-q", "-b", "other"]);
+    let there = look();
+    git(&repo, &["checkout", "-q", "main"]);
+    assert!(commit(&there).unwrap_err().contains("Something changed"), "another main branch");
+    assert_eq!(head(), before);
+    no_folders(&r, &commit(&look()).unwrap_or_else(|e| json!(e)));
+    if head() == before {
+        git(&tree, &["add", "-A"]); // no Git name on this computer
+        git(&tree, &["commit", "-qm", "two"]);
+    }
+    let merge = |seen: &Value| r.ask("work.merge", json!({"sessionId": r.agent, "seen": seen}));
+    let ready = look();
+    assert!(merge(&Value::Null).unwrap_err().contains("Read the changed files"));
+    git(&repo, &["checkout", "-q", "other"]);
+    assert!(merge(&ready).unwrap_err().contains("Something changed"), "it would go into another branch");
+    git(&repo, &["checkout", "-q", "main"]);
+    git(&tree, &["commit", "-q", "--allow-empty", "-m", "three"]);
+    assert!(merge(&ready).unwrap_err().contains("Something changed"), "a commit that was not shown");
+    assert!(!repo.join("b.txt").exists());
     // The worktree is gone: every answer about it is an error or a problem, still without its folder.
     std::fs::remove_dir_all(&tree).unwrap();
     for (op, p) in [("work.status", json!({"sessionId": r.agent})), ("work.changes", json!({"sessionId": r.agent, "taskId": r.task, "base": "main"})),
-        ("work.commit", json!({"sessionId": r.agent, "message": "x"})), ("work.merge", json!({"sessionId": r.agent}))] {
+        ("work.commit", json!({"sessionId": r.agent, "message": "x", "seen": "x"})), ("work.merge", json!({"sessionId": r.agent, "seen": "x"}))] {
         let v = r.ask(op, p).unwrap_or_else(|e| json!(e));
         no_folders(&r, &v);
         assert!(!v.to_string().contains("sentinel"), "{op} {v}");
@@ -326,4 +356,11 @@ fn costs_are_summed_per_agent_and_day_for_the_projects_of_this_relay_only() {
     assert_eq!(out, json!([
         {"workspaceId": r.ws, "sessionId": r.agent, "name": "Loki", "provider": "Pi", "day": 100, "tokens": 15, "usd": 0.5, "unpriced": 0},
         {"workspaceId": r.ws, "sessionId": r.agent, "name": "Loki", "provider": "Pi", "day": 101, "tokens": 30, "usd": 1.0, "unpriced": 1}]));
+    // The agent's own reports count on their day; the day before keeps what its CLI wrote down.
+    let today = crate::store::now_ms().div_euclid(day);
+    let local = json!({"cardUsage": [row(&r.ws, day * (today - 1) + 1, json!(0.5)), row(&r.ws, day * today + 1, json!(1.0))]});
+    r.team.store().test_execute(&format!("INSERT INTO provider_turn_usage(session_id,run_id,turn_id,ordinal,model,at,input,cached,output,reasoning) SELECT id,run_id,'t',1,'m',{},7,0,1,0 FROM sessions WHERE id=?1", day * today + 2), &[&r.agent]);
+    let out = r.core.remote_costs(&scope, 0, &local).unwrap();
+    let days: Vec<_> = out.as_array().unwrap().iter().map(|d| (d["day"].as_i64().unwrap(), d["tokens"].as_i64().unwrap())).collect();
+    assert_eq!(days, [(today - 1, 15), (today, 8)]);
 }

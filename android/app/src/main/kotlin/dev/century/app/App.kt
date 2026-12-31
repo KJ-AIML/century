@@ -105,6 +105,8 @@ private fun known(text: String): String = when (text) {
     "This computer does not take orders from other devices." -> t(text, "คอมเครื่องนี้ยังไม่รับคำสั่งจากอุปกรณ์อื่น")
     "This request is closed." -> t(text, "คำขอนี้ปิดไปแล้ว")
     "This is not the command that was asked for. Nothing was run." -> t(text, "คำสั่งไม่ตรงกับที่ขอไว้ จึงไม่ได้รันอะไร")
+    "Something changed after you looked at these files. Nothing was done. Read them again first." -> t("Something changed after you looked. Nothing was done. Look again first.", "ไฟล์เปลี่ยนหลังจากที่คุณดู ยังไม่ได้ทำอะไร ดูใหม่ก่อน")
+    "This agent is no longer in the channel." -> t(text, "เอเจนต์นี้ไม่ได้อยู่ในห้องแล้ว")
     "This terminal is closed." -> t(text, "เทอร์มินัลนี้ปิดแล้ว")
     "The board changed while you were moving this card. Refresh and try again." -> t(text, "บอร์ดเปลี่ยนไประหว่างที่ย้ายการ์ด ลองใหม่อีกครั้ง")
     "" -> say("failed")

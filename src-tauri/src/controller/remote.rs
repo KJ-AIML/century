@@ -22,11 +22,16 @@ const ROUTINE: &[&str] = &["id", "workspaceId", "sessionId", "taskId", "title", 
 const SUGGESTION: &[&str] = &["id", "workspaceId", "sessionId", "agent", "fact", "ref", "replaces", "createdAt"];
 
 /// Usage rows as one row per project, agent and day.
+/// The day of a turn, counted from 1970 in the asking device's own time.
+fn day_of(row: &Value, offset: i64) -> i64 {
+    (row["at"].as_i64().unwrap_or(0) + offset.clamp(-1440, 1440) * 60_000).div_euclid(86_400_000)
+}
+
 fn sums(rows: &[Value], names: &HashMap<&str, &Value>, offset: i64) -> Value {
     let mut out: BTreeMap<(String, String, String, i64), (i64, f64, i64)> = BTreeMap::new();
     for r in rows {
         let text = |k: &str| r[k].as_str().unwrap_or("").to_owned();
-        let day = (r["at"].as_i64().unwrap_or(0) + offset.clamp(-1440, 1440) * 60_000).div_euclid(86_400_000);
+        let day = day_of(r, offset);
         let sum = out.entry((text("workspaceId"), text("sessionId"), text("provider"), day)).or_default();
         sum.0 += r["input"].as_i64().unwrap_or(0) + r["output"].as_i64().unwrap_or(0);
         match r["costUsd"].as_f64() {
@@ -109,10 +114,11 @@ impl Controller {
                 rows.push(row);
             }
         }
-        // A CLI's own records and its reported turns can be the same work: an agent's reports go first.
-        let direct: HashSet<String> = rows.iter().filter_map(|r| r["sessionId"].as_str().map(str::to_owned)).collect();
+        // A CLI's own records and its reported turns can be the same work: on a day with reports only those
+        // count. Days before an agent reported anything keep the CLI's records.
+        let direct: HashSet<(String, i64)> = rows.iter().filter_map(|r| Some((r["sessionId"].as_str()?.to_owned(), day_of(r, offset)))).collect();
         rows.extend(local["cardUsage"].as_array().into_iter().flatten().filter(|r| {
-            r["workspaceId"].as_str().is_some_and(|w| places.contains(w)) && !r["sessionId"].as_str().is_some_and(|id| direct.contains(id))
+            r["workspaceId"].as_str().is_some_and(|w| places.contains(w)) && !r["sessionId"].as_str().is_some_and(|id| direct.contains(&(id.to_owned(), day_of(r, offset))))
         }).cloned());
         Ok(sums(&rows, &names, offset))
     }

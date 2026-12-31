@@ -109,20 +109,28 @@ private fun tuning(model: String, effort: String) = listOfNotNull(model.ifBlank 
     }
 }
 
+/** The channels of these Spaces, the ones this agent spoke in last first. Posts are counted in each channel apart, so their time decides. */
+fun DeskState.roomsOf(spaces: List<String>, agent: String): List<Pair<SpaceDetail, Channel>> = spaces.mapNotNull { kept.details[it] }.flatMap { d -> d.shown.filter { it.kind == "chat" }.map { d to it } }
+    .sortedByDescending { (_, ch) -> kept.threads[ch.id]?.shown.orEmpty().filter { it.sessionId == agent }.maxOfOrNull { it.createdAt } ?: 0 }
+
 /** Says something to one agent in a channel, and puts it in that channel first when it is not there. */
-suspend fun tell(desk: Desk, s: DeskState, w: Who, space: String, channel: String, text: String) {
-    val there = desk.members(space, channel).ifEmpty { throw RelayError(0, "") }
-    if (there.none { d -> d.agents.any { it.id == w.id && it.inChannel } }) {
+suspend fun tell(desk: Desk, s: DeskState, w: Who, space: String, channel: String, text: String, files: List<Attachment> = emptyList()) {
+    suspend fun there() = desk.members(space, channel).ifEmpty { throw RelayError(0, "") }.any { d -> d.agents.any { it.id == w.id && it.inChannel } }
+    if (!there()) {
         val place = s.boards[w.deviceId]?.spaces?.firstOrNull { it.spaceId == space } ?: throw OrderError(tr("${plainName(w.name)} is not in this channel. Add it on its computer, or choose another channel.", "${plainName(w.name)} ไม่ได้อยู่ในห้องนี้ เพิ่มจากคอมของมัน หรือเลือกห้องอื่น"))
         desk.order(w.deviceId, "agent.join", "spaceId" to JsonPrimitive(place.localId), "channelId" to JsonPrimitive(channel), "sessionId" to JsonPrimitive(w.id))
+        // Its computer tells the relay in a moment; before that the relay takes no post for it.
+        var tries = 0
+        while (!there()) { if (++tries > 12) throw OrderError(tr("${plainName(w.name)} is not in the channel yet. Try again in a moment.", "${plainName(w.name)} ยังเข้าห้องไม่เสร็จ รอสักครู่แล้วลองใหม่")); kotlinx.coroutines.delay(800) }
     }
-    desk.say(space, channel, "@${w.name} " + text.trim(), kind = "question")
+    // By its ID: another agent can have the same name, and a name can change while the post waits.
+    desk.say(space, channel, "@${w.name} " + text.trim(), recipient = w.id, files = files).join()
 }
 
 @Composable fun GiveWork(w: Who, first: String, close: () -> Unit) {
     val s = state; val desk = desk; val nav = nav; val act = rememberAct()
     var text by rememberSaveable { mutableStateOf(first) }
-    val rooms = remember(s.kept.details, w.id) { w.spaces.mapNotNull { s.kept.details[it] }.flatMap { d -> d.shown.filter { it.kind == "chat" }.map { d to it } }.sortedByDescending { (_, ch) -> s.kept.threads[ch.id]?.shown.orEmpty().lastOrNull { it.sessionId == w.id }?.seq ?: 0 } }
+    val rooms = remember(s.kept.details, w.id) { s.roomsOf(w.spaces, w.id) }
     var room by rememberSaveable { mutableStateOf(rooms.firstOrNull()?.second?.id.orEmpty()) }
     val name = plainName(w.name)
     Sheet(close) {
@@ -130,7 +138,7 @@ suspend fun tell(desk: Desk, s: DeskState, w: Who, space: String, channel: Strin
         Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
             Field(text, { text = it.take(8000) }, tr("What should be done?", "อยากให้ทำอะไร"), lines = 4)
             Head(tr("In which channel", "คุยในห้องไหน"))
-            Chips(edge = 0.dp) { rooms.take(12).forEach { (d, ch) -> Chip((if (w.spaces.size > 1) d.space.name + " " else "") + "#" + ch.name, ch.id == room) { room = ch.id } } }
+            Chips(edge = 0.dp) { rooms.forEach { (d, ch) -> Chip((if (w.spaces.size > 1) d.space.name + " " else "") + "#" + ch.name, ch.id == room) { room = ch.id } } }
         }
         Spacer(Modifier.height(14.dp))
         Btn(tr("Send to $name", "ส่งให้ $name"), Modifier.fillMaxWidth(), Look.Primary, "send", enabled = text.isNotBlank() && room.isNotEmpty(), busy = act.busy != null) { act.go { val (d, ch) = rooms.first { it.second.id == room }; tell(desk, s, w, d.space.id, ch.id, text); close(); nav.open(Go.Channel(d.space.id, ch.id)) } }
@@ -220,10 +228,15 @@ private val NAMES = listOf("Molt", "Kite", "Vega", "Ember", "Jackal", "Onyx", "P
             // From here on the agent is there: a channel that fails is said, and its page opens all the same.
             try {
                 if (chat != null) {
-                    desk.order(spot.computer, "agent.join", "spaceId" to JsonPrimitive(spot.place.localId), "channelId" to JsonPrimitive(chat.id), "sessionId" to JsonPrimitive(id))
-                    if (job.isNotBlank()) desk.say(spot.place.spaceId, chat.id, "@${name.trim()} " + job.trim(), kind = "question")
+                    if (job.isBlank()) desk.order(spot.computer, "agent.join", "spaceId" to JsonPrimitive(spot.place.localId), "channelId" to JsonPrimitive(chat.id), "sessionId" to JsonPrimitive(id))
+                    else tell(desk, desk.state.value, Who(id, name.trim(), tool!!.provider, Mood.Ready, spot.name, spot.computer, listOf(spot.place.spaceId), null), spot.place.spaceId, chat.id, job)
                 }
-            } catch (e: OrderError) { App.me.notice = tr("$name started, but could not join #${chat?.name}: ", "$name เริ่มแล้ว แต่เข้า #${chat?.name} ไม่ได้: ") + said(e) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // The first job is not lost: it waits in the channel, ready to send.
+                if (chat != null && job.isNotBlank()) keepDraft(chat.id, "@${name.trim()} " + job.trim())
+                App.me.notice = tr("$name started, but could not join #${chat?.name}: ", "$name เริ่มแล้ว แต่เข้า #${chat?.name} ไม่ได้: ") + said(e)
+            }
             desk.board(spot.computer)
             // Leaving this page ends what it still does, so that is last.
             nav.back(); nav.open(Go.Agent(id))

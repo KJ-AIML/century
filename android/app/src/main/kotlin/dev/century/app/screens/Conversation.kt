@@ -49,6 +49,8 @@ import kotlinx.coroutines.withContext
 /** What is typed and attached but not sent, by channel. Lives as long as the app. */
 private class Draft { var text by mutableStateOf(TextFieldValue()); val files = mutableStateListOf<Attachment>(); var reply by mutableStateOf<Message?>(null); var sending by mutableIntStateOf(0) }
 private val drafts = HashMap<String, Draft>()
+/** Words that could not be sent, put where they can be sent again. What was typed there stays. */
+fun keepDraft(channel: String, text: String) { val d = drafts.getOrPut(channel) { Draft() }; if (d.text.text.isBlank()) d.text = TextFieldValue(text, TextRange(text.length)) }
 
 private sealed interface Row { val key: String
     data class Post(val m: Message, val head: Boolean, val done: Marker.Status?, val need: Need?, val sent: Boolean) : Row { override val key get() = m.id }

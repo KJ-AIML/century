@@ -99,7 +99,9 @@ val JsonElement?.on: Boolean get() = (this as? JsonPrimitive)?.content.let { it 
 @Serializable data class Remembered(val id: String = "", val text: String = "", val by: String = "", val at: JsonElement? = null, val ref: String = "", val changed: Boolean = false)
 @Serializable data class Memory(val exists: Boolean = false, val notes: List<Remembered> = emptyList())
 
-@Serializable data class WorkStatus(val exists: Boolean = false, val branch: String = "", val baseBranch: String = "", val ahead: Int = 0, val behind: Int = 0, val dirtyCount: Int = 0, val canMerge: Boolean = false, val mergeBlocker: String = "")
+@Serializable data class WorkStatus(val exists: Boolean = false, val branch: String = "", val baseBranch: String = "", val ahead: Int = 0, val behind: Int = 0, val dirtyCount: Int = 0, val canMerge: Boolean = false, val mergeBlocker: String = "",
+    /** Names exactly this state. A commit or merge sends it back, and the computer refuses when it is not so any more. */
+    val seen: String = "")
 @Serializable data class ChangedFile(val path: String = "", val oldPath: String = "", val status: String = "", val added: Int? = null, val deleted: Int? = null, val binary: Boolean = false)
 @Serializable data class ChangedFiles(val files: List<ChangedFile> = emptyList(), val truncated: Boolean = false)
 @Serializable data class Totals(val added: Int = 0, val deleted: Int = 0, val files: Int = 0)

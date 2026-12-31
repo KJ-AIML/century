@@ -172,13 +172,15 @@ import kotlinx.serialization.json.*
     var space by rememberSaveable { mutableStateOf(first) }
     var who by rememberSaveable { mutableStateOf("") }
     var now by rememberSaveable { mutableStateOf(true) }
+    // A card that was made while its agent could not be told: the next try only tells.
+    var made by rememberSaveable { mutableStateOf("") }
     val here = s.everyone().filter { space in it.spaces }
     val person = here.firstOrNull { it.id == who }
     Sheet(close) {
         Txt(tr("New work", "สั่งงานใหม่"), Type.title, modifier = Modifier.padding(bottom = 12.dp))
         Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
             Field(text, { text = it.take(8000) }, tr("What should be done?", "อยากให้ทำอะไร"), lines = 4)
-            if (s.kept.spaces.size > 1) { Head("Space"); Chips(edge = 0.dp) { s.kept.spaces.forEach { r -> Chip(r.name, r.id == space) { space = r.id; who = "" } } } }
+            if (s.kept.spaces.size > 1) { Head("Space"); Chips(edge = 0.dp) { s.kept.spaces.forEach { r -> Chip(r.name, r.id == space) { if (made.isEmpty()) { space = r.id; who = "" } } } } }
             Head(tr("Who does it", "ใครทำ"))
             Chips(edge = 0.dp) { Chip(tr("Later", "ไว้ก่อน"), person == null) { who = "" }; here.forEach { w -> Chip(plainName(w.name) + " · " + moodWord(w.mood), w.id == who, lead = { FaceOf(w.name, size = 24.dp) }) { who = w.id } } }
             if (person != null) Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable(role = Role.Switch) { now = !now }.heightIn(min = 56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Sq("play"); Column(Modifier.weight(1f)) { Txt(tr("Start now", "เริ่มทำทันที"), Type.strong); Txt(tr("${plainName(person.name)} is told in a channel", "บอก ${plainName(person.name)} ในห้องให้เลย"), Type.small, c.fgMuted) }; Switch(now) }
@@ -187,12 +189,12 @@ import kotlinx.serialization.json.*
         Btn(if (person != null && now) tr("Give to ${plainName(person.name)}", "สั่งงาน ${plainName(person.name)}") else tr("Make the card", "สร้างการ์ด"), Modifier.fillMaxWidth(), Look.Primary, "send", enabled = text.isNotBlank(), busy = act.busy != null) { act.go {
             val lines = text.trim().lines(); val title = lines.first().take(200); val body = (if (lines.first().length > 200) text.trim() else lines.drop(1).joinToString("\n")).trim()
             val d = s.kept.details[space]
-            val made = desk.change(space, "board", "POST", "title" to JsonPrimitive(title), "body" to JsonPrimitive(body), "stage" to JsonPrimitive("open"), "assignee" to JsonPrimitive(person?.name.orEmpty()), "assigneeId" to JsonPrimitive(person?.id.orEmpty()), "author" to JsonPrimitive("You"),
+            if (made.isEmpty()) { val got = desk.change(space, "board", "POST", "title" to JsonPrimitive(title), "body" to JsonPrimitive(body), "stage" to JsonPrimitive("open"), "assignee" to JsonPrimitive(person?.name.orEmpty()), "assigneeId" to JsonPrimitive(person?.id.orEmpty()), "author" to JsonPrimitive("You"),
                 *listOfNotNull(d?.channels?.firstOrNull { it.kind == "board" }?.let { "channelId" to JsonPrimitive(it.id) }).toTypedArray())
-            val id = ((made as? JsonObject)?.get("card") as? JsonObject)?.get("id")?.jsonPrimitive?.content
-            val room = d?.shown?.firstOrNull { it.kind == "chat" }
-            if (person != null && now && room != null) desk.say(space, room.id, "@${person.name} " + text.trim() + (id?.let { "\n\n" + tr("Card: ", "การ์ด: ") + it } ?: ""), kind = "question")
-            close(); if (id != null) nav.open(Go.Card(space, id))
+            made = ((got as? JsonObject)?.get("card") as? JsonObject)?.get("id")?.jsonPrimitive?.content.orEmpty() }
+            val room = person?.let { s.roomsOf(listOf(space), it.id).firstOrNull() }
+            if (person != null && now && room != null) tell(desk, s, person, space, room.second.id, text.trim() + if (made.isNotEmpty()) "\n\n" + tr("Card: ", "การ์ด: ") + made else "")
+            val id = made; close(); if (id.isNotEmpty()) nav.open(Go.Card(space, id))
         } }
     }
 }

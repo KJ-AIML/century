@@ -69,12 +69,12 @@ const ACTIONS: &[Action] = &[
     Action("run.start", "", &["promptId", "command", "cwd"], true, &[]),
     Action("run.stop", "run.stop", &["promptId"], true, &[]),
     Action("prompt.answer", "prompt.answer", &["promptId", "choice", "text", "answers", "selected", "other"], true, PROMPT),
-    Action("work.status", "worktree.status", &["sessionId"], false, &["exists", "branch", "baseBranch", "ahead", "behind", "dirtyCount", "dirtyFiles", "changedFiles", "stat", "canMerge", "mergeBlocker"]),
+    Action("work.status", "worktree.status", &["sessionId"], false, &["exists", "branch", "baseBranch", "ahead", "behind", "dirtyCount", "dirtyFiles", "changedFiles", "stat", "canMerge", "mergeBlocker", "seen"]),
     Action("work.changes", "review.summary", &["taskId", "sessionId", "base", "scope"], false, &["ok", "problem", "title", "reason", "bases", "head", "branch", "scope", "base", "mergeBase", "ambiguousBases", "ahead", "behind",
         "committed", "staged", "unstaged", "untracked", "totals", "session", "taskId"]),
     Action("work.file", "review.file", &["taskId", "sessionId", "base", "scope", "section", "path", "head"], false, &["ok", "problem", "title", "reason", "branch", "path", "oldPath", "status", "section", "hunks", "binary", "truncated", "lines", "session", "taskId"]),
-    Action("work.commit", "worktree.commit", &["sessionId", "message"], true, &["committed", "branch", "commit", "fileCount", "message"]),
-    Action("work.merge", "worktree.merge", &["sessionId"], true, &["merged", "branch", "baseBranch", "commit", "ahead"]),
+    Action("work.commit", "worktree.commit", &["sessionId", "message", "seen"], true, &["committed", "branch", "commit", "fileCount", "message"]),
+    Action("work.merge", "worktree.merge", &["sessionId", "seen"], true, &["merged", "branch", "baseBranch", "commit", "ahead"]),
     Action("night.shift", "desktop.nightShift", &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly"], true, &[]),
     Action("night.card", "desktop.nightCard", &["workspaceId", "taskId", "sessionId", "picked", "spaceId", "title", "rank"], true, &[]),
     Action("night.go", "desktop.nightGo", &["workspaceId", "action"], true, &[]),
@@ -243,6 +243,9 @@ fn order(team: &Arc<Team>, core: &Arc<Controller>, relay: &str, from: &Value, op
     }
     named.insert("relay".into(), json!(relay));
     store.apply("remote.check", Value::Object(named))?;
+    if ["work.commit", "work.merge"].contains(name) && p.get("seen").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return Err("Read the changed files first.".into());
+    }
     if *changes {
         // Before it is done, so an order that ends this program is on the list too.
         store.apply("remote.note", json!({"relay": relay, "deviceId": from["from"], "device": from["fromName"], "op": name, "target": target}))?;

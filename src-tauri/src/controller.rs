@@ -1194,7 +1194,10 @@ impl Controller {
     fn worktree_commit(&self, p: &Value) -> Reply {
         let id = field(p, "sessionId")?;
         let message = field(p, "message")?;
-        let (session, _repo, tree, branch) = self.worktree_context(id)?;
+        let (session, repo, tree, branch) = self.worktree_context(id)?;
+        if let Some(seen) = p["seen"].as_str() {
+            worktree::still(&repo, &tree, &branch, seen)?;
+        }
         let res = worktree::commit(&tree, &branch, message)?;
         let run = field(&session, "runId")?;
         let sha = res["commit"].as_str().unwrap_or("");
@@ -1219,6 +1222,9 @@ impl Controller {
         let id = field(p, "sessionId")?;
         let remove_after = p["removeAfter"].as_bool().unwrap_or(false);
         let (session, repo, tree, branch) = self.worktree_context(id)?;
+        if let Some(seen) = p["seen"].as_str() {
+            worktree::still(&repo, &tree, &branch, seen)?;
+        }
         let mut res = worktree::merge(&repo, &tree, &branch)?;
         let run = field(&session, "runId")?;
         let base = res["baseBranch"].as_str().unwrap_or("main");

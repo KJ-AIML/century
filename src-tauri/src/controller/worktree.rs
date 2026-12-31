@@ -613,7 +613,50 @@ pub(super) fn status(repo: &Path, tree: &Path, branch: &str) -> Result<Value, St
         "stat": stat,
         "canMerge": merge_blocker.is_none(),
         "mergeBlocker": merge_blocker,
+        "seen": seen(repo, tree, &base, branch).ok().filter(|_| !base.is_empty()),
     }))
+}
+
+/// Names exactly what `status` showed: both branches with their commits, and each file that is not
+/// committed with its size and time. An order from another device sends it back, so nothing is committed
+/// or merged that was not on its screen.
+fn seen(repo: &Path, tree: &Path, base: &str, branch: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let list = git_command(Some(tree), &["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall"], true)?;
+    if !list.status.success() {
+        return Err("Could not read the state of this worktree.".into());
+    }
+    let mut hash = Sha256::new();
+    let mut put = |part: &[u8]| {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part);
+    };
+    put(base.as_bytes());
+    put(branch.as_bytes());
+    for (dir, name) in [(repo, "HEAD"), (tree, "HEAD"), (repo, branch)] {
+        put(git_readonly(dir, &["rev-parse", "--verify", name])?.as_bytes());
+    }
+    put(git_readonly(tree, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default().as_bytes());
+    put(&list.stdout);
+    // A renamed file's old name comes as an entry of its own, without a state. It is gone then, as it should be.
+    for entry in list.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        let name = String::from_utf8_lossy(entry.get(3..).unwrap_or_default()).into_owned();
+        let Ok(file) = std::fs::symlink_metadata(tree.join(name)) else {
+            put(b"gone");
+            continue;
+        };
+        let time = file.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        put(format!("{} {time}", file.len()).as_bytes());
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+/// Refuses when anything changed since `expected` was shown.
+pub(super) fn still(repo: &Path, tree: &Path, branch: &str, expected: &str) -> Result<(), String> {
+    if seen(repo, tree, &base_branch(repo)?, branch)? == expected {
+        return Ok(());
+    }
+    Err("Something changed after you looked at these files. Nothing was done. Read them again first.".into())
 }
 
 fn clamp_utf8(mut text: String, max_bytes: usize) -> (String, bool) {
