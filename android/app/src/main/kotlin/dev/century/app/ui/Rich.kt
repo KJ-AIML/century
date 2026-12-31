@@ -21,8 +21,11 @@ sealed interface Block {
     data class Heading(val text: String) : Block
     data class Point(val mark: String, val text: String, val depth: Int) : Block
     data class Program(val text: String) : Block
+    /** What a post is about, in another one's words. */
+    data class Quote(val text: String) : Block
 }
 private val POINT = Regex("^(\\s*)([-*•]|\\d{1,3}[.)])\\s+(.*)$")
+private val QUOTE = Regex("^\\s{0,3}>\\s?(.*)$")
 private val HEAD = Regex("^#{1,6}\\s+(.*)$")
 
 /** The parts of a post: paragraphs, lists, headings, and code as it was written. */
@@ -45,8 +48,9 @@ fun blocks(text: String): List<Block> {
             val end = (n until lines.size).firstOrNull { !lines[it].trimStart().startsWith("|") } ?: lines.size
             out += Block.Program(lines.subList(n, end).joinToString("\n")); n = end; continue
         }
-        val point = POINT.find(line); val head = HEAD.find(line)
+        val quote = QUOTE.find(line); val point = POINT.find(line); val head = HEAD.find(line)
         when {
+            quote != null -> { close(); val more = out.lastOrNull() as? Block.Quote; val said = quote.groupValues[1]; if (more != null && n > 0 && QUOTE.matches(lines[n - 1])) out[out.lastIndex] = Block.Quote(more.text + "\n" + said) else out += Block.Quote(said) }
             head != null -> { close(); out += Block.Heading(head.groupValues[1]) }
             point != null -> { close(); val (space, mark, rest) = point.destructured; out += Block.Point(if (mark[0].isDigit()) mark else "•", rest, (space.length / 2).coerceAtMost(3)) }
             line.isBlank() -> close()
@@ -86,6 +90,7 @@ fun rich(text: String, colors: Colors): AnnotatedString = buildAnnotatedString {
             is Block.Words -> BasicText(remember(b, colors) { rich(b.text, colors) }, style = Type.body.copy(color = color))
             is Block.Heading -> BasicText(remember(b, colors) { rich(b.text, colors) }, Modifier.padding(top = 4.dp), Type.strong.copy(color = color))
             is Block.Point -> Row(Modifier.padding(start = (b.depth * 14).dp), Arrangement.spacedBy(8.dp)) { Txt(b.mark, color = c.fgMuted); BasicText(remember(b, colors) { rich(b.text, colors) }, style = Type.body.copy(color = color)) }
+            is Block.Quote -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Ico("corner", 14.dp, c.fgMuted, Modifier.padding(top = 3.dp)); BasicText(remember(b, colors) { rich(b.text, colors) }, style = Type.small.copy(color = c.fgMuted)) }
             is Block.Program -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.bgTerm).horizontalScroll(rememberScrollState()).padding(12.dp, 10.dp)) { BasicText(b.text, style = Type.code.copy(color = if (c.dark) c.fgDefault else Color(0xFFEDEAE3)), softWrap = false) }
         }
     }

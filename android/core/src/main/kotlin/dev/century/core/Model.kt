@@ -14,7 +14,7 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 
 @Serializable data class Channel(
     val id: String, val name: String = "", val kind: String = "chat", val category: String = "", val topic: String = "",
-    val roomId: String? = null, val position: Double = 0.0, val archived: Boolean = false,
+    val roomId: String? = null, val position: Double = 0.0, val archived: Boolean = false, val turns: Turns? = null,
 )
 @Serializable data class SpaceFile(val relPath: String, val content: String = "", val version: Int = 1, val updatedBy: String = "", val updatedAt: Long = 0)
 @Serializable data class Issue(

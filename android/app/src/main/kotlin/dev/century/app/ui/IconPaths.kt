@@ -60,4 +60,7 @@ internal val ICON_PATHS: Map<String, String> = mapOf(
     "leave" to "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11",
     "chart" to "M3 3v18h18M8 17v-5M12 17V8M16 17v-8M20 17v-3",
     "minimize" to "M4 12h16",
+    "at" to "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0zM16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8",
+    "qr" to "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v6h-6v-2M18 18h2",
+    "camera" to "M4 8h3l2-3h6l2 3h3v11H4zM8.5 13a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z",
 )

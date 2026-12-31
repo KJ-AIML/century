@@ -5,6 +5,7 @@ mod device_invites;
 mod keys;
 pub(crate) mod migration;
 mod one_question;
+mod phone;
 use std::io::Read;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
@@ -257,11 +258,17 @@ impl Store {
         }
 
         let id = required(p, "id", 64)?;
-        let (url,mut version,before):(String,i64,String)=lock()?.query_row(
-            "SELECT canonical_origin,generation,state FROM relay_profiles WHERE id=?1 AND state!='removed'",
-            [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.ok_or("Relay profile unavailable.")?;
+        let (url,mut version,before,named):(String,i64,String,String)=lock()?.query_row(
+            "SELECT canonical_origin,generation,state,label FROM relay_profiles WHERE id=?1 AND state!='removed'",
+            [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?.ok_or("Relay profile unavailable.")?;
         if p.get("origin").is_some() || p.get("generation").is_some_and(|g| g != version) {
             return Err("Relay changed. Refresh before editing.".into());
+        }
+        if op == "relay.phoneCode" {
+            if before != "connected" {
+                return Err("Connect this relay first.".into());
+            }
+            return phone::code(&url, &named, &vault.read(id)?);
         }
         // Never hold the board connection while contacting a server.
         let mut next = "disconnected";

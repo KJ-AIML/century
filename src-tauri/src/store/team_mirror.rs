@@ -247,11 +247,13 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
             .exists([id])?
         {
             let existing = by_id(db, MESSAGES, id)?;
+            // A reply saved here names who asked; one sent without that name is the same post.
+            let unnamed = remote["recipientId"].is_null() && remote["replyTo"].is_string();
             if existing["taskId"] != task
                 || (existing["quotePart"] == true) != (remote["quotePart"] == true)
                 || ["sessionId", "recipientId", "kind", "body", "replyTo", "quoteOf", "anchor"]
                     .iter()
-                    .any(|k| existing[*k] != remote[*k])
+                    .any(|k| existing[*k] != remote[*k] && !(*k == "recipientId" && unnamed))
             {
                 return Err("Conflicting team message identity.".into());
             }

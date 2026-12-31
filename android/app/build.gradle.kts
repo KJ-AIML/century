@@ -32,5 +32,10 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.compose)
     implementation(libs.coroutines.android)
+    // The camera page that reads the QR code of a computer. The picture is read on the phone (ZXing) and never kept.
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.zxing)
     testImplementation(libs.junit)
 }

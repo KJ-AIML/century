@@ -106,7 +106,9 @@ class ShareActivity : Window() {
             if (kind == "post" || person != null || files.isNotEmpty()) {
                 val up = files.map { g -> sent.getOrPut(ch.id + g.uri) { upload(app, desk, d.space.id, ch.id, g) } }
                 val words = if (kind == "post") text.trim() else text.trim() + "\n\n" + made
-                if (person != null) tell(desk, s, person, d.space.id, ch.id, words, up) else desk.say(d.space.id, ch.id, words, files = up).join()
+                if (person != null) tell(desk, s, person, d.space.id, ch.id, words, up) else {
+                    desk.write(d.space.id, ch.id, words, hearers(here, desk.inside(d.space.id, ch.id)), files = up).join()
+                }
             }
             val waits = desk.state.value.kept.outbox.any { it.channelId == ch.id }
             close(if (waits) tr("It goes when you are back online", "จะส่งเองเมื่อมีเน็ต") else tr("Sent to #${ch.name}", "ส่งเข้า #${ch.name} แล้ว"))

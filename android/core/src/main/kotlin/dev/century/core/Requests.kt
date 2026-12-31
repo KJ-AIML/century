@@ -20,7 +20,7 @@ sealed interface Marker {
 private const val REQUEST = "century-request:"
 private const val ANSWER = "century-answer:"
 private const val STATUS = "century-request-status:"
-private val ID = Regex("[A-Za-z0-9-]{1,64}")
+internal val ID = Regex("[A-Za-z0-9-]{1,64}")
 private val KINDS = setOf("permission", "question", "choice", "text", "setup", "run")
 
 fun marker(body: String): Marker? {
@@ -42,7 +42,7 @@ fun marker(body: String): Marker? {
 
 /** The post as a person reads it: without the line for programs, and without an answers block. */
 fun shownBody(body: String): String {
-    val text = if (marker(body) != null) body.trimEnd().substringBeforeLast('\n', "") else body
+    val text = if (marker(body) != null || routeOf(body) != null || choiceOf(body) != null) body.trimEnd().substringBeforeLast('\n', "") else body
     return text.replace(ANSWERS, "").trimEnd()
 }
 private val ANSWERS = Regex("\\n?```century-answers\\n[\\s\\S]*?\\n```")

@@ -394,7 +394,7 @@ fn a_synced_post_follows_the_route_its_device_wrote() {
         params![field(&card, "id"), field(&wings, "id")],
     ).unwrap();
     let ids = ["31111111-1111-4111-8111-111111111111", "32222222-2222-4222-8222-222222222222",
-        "33333333-3333-4333-8333-333333333333", "34444444-4444-4444-8444-444444444444"];
+        "33333333-3333-4333-8333-333333333333", "34444444-4444-4444-8444-444444444444", "35555555-5555-4555-8555-555555555555"];
     let post = |seq: i64, id: &str, body: String| json!({"id": id, "seq": seq, "taskId": "room-1", "author": "You · Mac",
         "sessionId": null, "recipientId": null, "replyTo": null, "kind": "question", "body": body, "createdAt": seq});
     let route = |to: Value, by: &str| format!("\ncentury-route: {}", json!({"v": 1, "to": to, "by": by}));
@@ -407,9 +407,11 @@ fn a_synced_post_follows_the_route_its_device_wrote() {
             post(2, ids[1], format!("Anyone?{}", route(json!([]), "ask"))),
             post(3, ids[2], format!("Asked Wings to take this.\ncentury-turn: {}", json!({"v": 1, "id": ids[1], "to": [wings["id"]], "everyone": false}))),
             post(4, ids[3], format!("tests fail{}", route(json!([wings["id"]]), "rule"))),
+            // The phone app's reply to an agent's post (android/core/.../Turns.kt).
+            post(5, ids[4], format!("> Loki: Done, ask Wings\n\nand the title{}", route(json!([wings["id"]]), "mention"))),
         ]});
     store.team("team-import", &json!({"taskId": card["id"], "sessionId": wings["id"], "page": page})).unwrap();
-    assert_eq!(inbox_ids(&store, field(&wings, "id")), vec![ids[1].to_owned(), ids[3].to_owned()]);
+    assert_eq!(inbox_ids(&store, field(&wings, "id")), vec![ids[1].to_owned(), ids[3].to_owned(), ids[4].to_owned()]);
     let thread = store.apply("task.thread", json!({"taskId": card["id"]})).unwrap();
     let rows = thread.as_array().unwrap();
     assert_eq!(rows[0]["body"], "write the docs");
@@ -546,4 +548,35 @@ fn a_request_card_replying_in_a_held_thread_is_not_folded() {
     let t = &thread_states(&posts)["root"];
     assert_eq!(t.owner.as_deref(), Some("loki"));
     assert_eq!(t.held, vec!["w".to_owned()]);
+}
+
+/// Two agents of this computer share a channel and the owner answers one of them on the phone. The first
+/// import saves who asked; the second must still know the post. An older phone app sent no name.
+#[test]
+fn an_answer_from_the_phone_reaches_a_channel_with_two_agents_here() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "MIB");
+    let (wings, loki) = (managed(&store, &ws, "Wings"), managed(&store, &ws, "Loki"));
+    let card = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "#general · MIB", "participantIds": [wings["id"], loki["id"]]})).unwrap();
+    for a in [&wings, &loki] {
+        store.db.lock().unwrap().execute(
+            "INSERT INTO team_links(task_id,session_id,host_task,invite_path,start_seq,live_after) VALUES(?1,?2,'room-1','/tmp/invite.json',0,0)",
+            params![field(&card, "id"), field(a, "id")],
+        ).unwrap();
+    }
+    let ask = |body: &str| store.apply("message.post", json!({"taskId": card["id"], "sessionId": wings["id"], "kind": "question", "body": body})).unwrap();
+    let (first, second) = (ask("Which one?"), ask("And the colour?"));
+    let answer = |seq: i64, id: &str, to: Value, q: &Value| json!({"id": id, "seq": seq, "taskId": "room-1", "author": "You · Phone", "sessionId": null,
+        "recipientId": to, "replyTo": q["id"], "quoteOf": null, "kind": "reply", "body": "The second", "createdAt": seq});
+    let ids = ["41111111-1111-4111-8111-111111111111", "42222222-2222-4222-8222-222222222222"];
+    let members: Vec<Value> = [&wings, &loki].iter().map(|a| json!({"id": a["id"], "name": a["name"], "provider": "Codex", "status": "ready", "device": "Mac", "platform": "darwin", "online": 1})).collect();
+    let page = json!({"taskId": "room-1", "more": false, "acked": [],
+        "members": members,
+        "messages": [answer(1, ids[0], json!(null), &first), answer(2, ids[1], wings["id"].clone(), &second)]});
+    for a in [&wings, &loki] {
+        store.team("team-import", &json!({"taskId": card["id"], "sessionId": a["id"], "page": page})).unwrap();
+    }
+    let got = inbox_ids(&store, field(&wings, "id"));
+    assert!(ids.iter().all(|id| got.iter().any(|g| g == id)), "{got:?}");
+    assert!(!inbox_ids(&store, field(&loki, "id")).iter().any(|g| ids.contains(&g.as_str())));
 }

@@ -1095,6 +1095,16 @@ async function main() {
     await assert.rejects(syncComment({ ...comment, quoteOf: randomUUID() }), /Conflicting/);
     await assert.rejects(syncComment({ ...comment, id: randomUUID(), quoteOf: randomUUID() }), /unavailable/);
     await assert.rejects(syncComment({ ...comment, id: randomUUID(), replyTo: postId }), /Invalid quoted/);
+    // The owner answers an agent of the Mac on the phone, then comments on that answer on a PC that has neither.
+    const answered = randomUUID(), pcAgent = randomUUID(), pcId = randomUUID();
+    await api("POST", `${chPath(backendId)}/posts`, { id: answered, body: "The second one", kind: "note", deviceId: randomUUID(), device: "Phone", recipientId: mac.sessionId });
+    const pcTok = await api("POST", `${chPath(backendId)}/join-token`, { count: 1 });
+    const fromPc = (more) => bridge.exchange(channelInvite(pcTok.token), { deviceId: pcId, device: "PC", localSessionId: pcAgent, name: "Loki", provider: "Codex", ...more });
+    await fromPc({ op: "enroll" });
+    const remark = { id: randomUUID(), kind: "note", body: "Good", quoteOf: answered, recipientId: mac.sessionId, sessionId: null };
+    assert.equal((await fromPc({ op: "sync", after: 0, posts: [remark] })).messages.find((m) => m.id === remark.id).quoteOf, answered);
+    await assert.rejects(fromPc({ op: "sync", after: 0, posts: [{ ...remark, id: randomUUID(), sessionId: pcAgent }] }), /audience/);
+    await assert.rejects(fromPc({ op: "sync", after: 0, posts: [{ ...remark, id: randomUUID(), recipientId: pcAgent }] }), /audience/);
     const anchor = { version: 1, kind: "diff", path: "ui/views.js", side: "old", startLine: 737, endLine: 739,
       commit: "a".repeat(40), contentHash: "b".repeat(64) };
     const marked = { ...comment, id: randomUUID(), anchor };

@@ -55,8 +55,11 @@ class Shelves(private val dir: File) {
 
 /** One conversation as far as the phone has read it. */
 @Serializable data class Thread(val messages: List<Message> = emptyList(), val seq: Long = 0, val older: Boolean = false, val edits: Map<String, Edit> = emptyMap(), val editRev: Long = 0) {
-    /** With edits put in and deleted posts left out. */
-    val shown: List<Message> by lazy { messages.mapNotNull { m -> val e = edits[m.id]; if (e?.deletedAt != null) null else e?.body?.let { m.copy(body = it) } ?: m } }
+    private val kept: List<Message> by lazy { messages.mapNotNull { m -> val e = edits[m.id]; if (e?.deletedAt != null) null else e?.body?.let { m.copy(body = it) } ?: m } }
+    /** With edits put in; deleted posts and [choices] left out. */
+    val shown: List<Message> by lazy { kept.filter { it.sessionId != null || choiceOf(it.body) == null } }
+    /** The posts that only say who should take another post: a person's, never an agent's. */
+    val choices: List<Choice> by lazy { kept.filter { it.sessionId == null }.mapNotNull { choiceOf(it.body) } }
 }
 
 /** A post that is on its way. `error` empty: it goes by itself when the relay is reached. */
@@ -238,6 +241,17 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
         return scope.launch { keep(); flush() }
     }
 
+    /** What the owner writes in a channel: it goes to whom it names, or as the channel's setting says. */
+    fun write(space: String, channel: String, text: String, agents: List<Hearer>, quoted: Message? = null, files: List<Attachment> = emptyList()): Job {
+        val turns = _state.value.kept.details[space]?.channels?.firstOrNull { it.id == channel }?.turns
+        val to = reach(text, agents, turns, quoted); val asker = asker(quoted, agents)
+        // The answer to a question names who asked: computers keep it that way and compare it with the relay's.
+        if (asker != null && to is Reach.Only && to.ids == listOf(asker)) return say(space, channel, text, recipient = asker, replyTo = quoted!!.id, kind = "reply", files = files)
+        return say(space, channel, routed(text, to, quoted), kind = "question", files = files)
+    }
+    /** Picks who takes a post nobody was woken for. Nobody in [to]: everyone. */
+    fun choose(space: String, channel: String, post: String, to: List<Hearer>): Job = say(space, channel, choiceBody(post, to))
+
     fun again(id: String): Job { kept { k -> k.copy(outbox = k.outbox.map { if (it.post.id == id) it.copy(error = "") else it }) }; return scope.launch { flush() } }
     fun drop(id: String) = kept { k -> k.copy(outbox = k.outbox.filterNot { it.post.id == id }) }
 
@@ -255,6 +269,10 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
             }
         }
     }
+
+    /** The agents in this channel, ID to name. Null: the relay did not say. */
+    suspend fun inside(space: String, channel: String): Map<String, String>? =
+        members(space, channel).takeIf { it.isNotEmpty() }?.flatMap { d -> d.agents.filter { it.inChannel } }?.associate { it.id to it.name }
 
     suspend fun members(space: String, channel: String): List<MemberDevice> =
         tried { json.decodeFromJsonElement<Members>(relay.send(space, "channels/$channel/members", "GET")) }?.devices.orEmpty()

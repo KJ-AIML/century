@@ -1451,11 +1451,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         }
       }
       if (parent.recipient_id !== null) {
-        const forwarded = authorSession === null && (parent.device_id === callerDeviceId ||
-          this.ctx.storage.sql.exec("SELECT 1 FROM members WHERE id = ? AND device_id = ? AND removed = 0",
-            parent.recipient_id, callerDeviceId).toArray().length > 0);
         if (recipientId !== parent.recipient_id ||
-            (authorSession !== parent.recipient_id && !(authorSession && authorSession === parent.session_id) && !forwarded)) {
+            (authorSession !== parent.recipient_id && authorSession !== null && authorSession !== parent.session_id)) {
           throw new HttpError(400, "Cannot change the audience of a quoted comment.");
         }
       }
