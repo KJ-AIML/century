@@ -22,6 +22,7 @@ import {
   orderedIds,
   type MessageInfo,
 } from "./channels";
+import { LINK_BAD_FRAME, LINK_DEVICE_MAX, LINK_REPLACED, forwarded, linkList, parseLinkDevice, parseLinkFrame, type LinkDevice } from "./link";
 import { parseSyncRequest, presenceOf, type PresenceDevice } from "./changes";
 import { DONE_ISSUE, doneIssueOf, nextAssigneeId } from "./work";
 import {
@@ -2563,6 +2564,102 @@ export class SpaceHub extends DurableObject<Env> {
     return { status: 200, body: answer, toLink };
   }
 
+  // ---------- the live link between devices (link.ts) ----------
+
+  /** GET /v1/link: the Worker has checked the relay secret. Hibernating sockets cost nothing idle. */
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return Response.json({ error: "Open this address as a WebSocket." }, { status: 426 });
+    }
+    let device: LinkDevice;
+    try {
+      device = parseLinkDevice(new URL(request.url).searchParams, Date.now());
+    } catch (err) {
+      return Response.json({ error: err instanceof Error ? err.message : "Invalid device." }, { status: 400 });
+    }
+    const before = this.ctx.getWebSockets(device.deviceId);
+    if (!before.length && this.linked().length >= LINK_DEVICE_MAX) {
+      return Response.json({ error: "Too many devices are connected." }, { status: 429 });
+    }
+    const pair = new WebSocketPair();
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    this.ctx.acceptWebSocket(pair[1], [device.deviceId]);
+    pair[1].serializeAttachment(device);
+    // One link per device: a reconnect takes the place of the one that went quiet.
+    for (const old of before) this.unlink(old, LINK_REPLACED, "This device connected again.");
+    this.tellDevices();
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const from = ws.deserializeAttachment() as LinkDevice | null;
+    if (!from) return;
+    let frame;
+    try {
+      frame = parseLinkFrame(message);
+    } catch (err) {
+      ws.send(JSON.stringify({ t: "bad", error: err instanceof Error ? err.message : "Invalid frame." }));
+      if (typeof message !== "string") this.unlink(ws, LINK_BAD_FRAME, "Invalid frame.");
+      return;
+    }
+    if (frame.t === "who") return ws.send(linkList(this.linked()));
+    const target = this.socketOf(frame.to);
+    const serves = target && (target.deserializeAttachment() as LinkDevice).serves;
+    if (!target || (frame.t === "call" && !serves)) {
+      // An answer to a phone that left has nowhere to go; an order must say so.
+      ws.send(JSON.stringify({ t: "gone", id: frame.id, to: frame.to }));
+      return;
+    }
+    try {
+      target.send(forwarded(frame, from));
+    } catch {
+      ws.send(JSON.stringify({ t: "gone", id: frame.id, to: frame.to }));
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    this.unlink(ws, 1000, "");
+    this.tellDevices();
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.unlink(ws, 1011, "");
+    this.tellDevices();
+  }
+
+  private unlink(ws: WebSocket, code: number, reason: string): void {
+    ws.serializeAttachment(null);
+    try {
+      ws.close(code, reason);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  private linked(): LinkDevice[] {
+    return this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment() as LinkDevice | null).filter((d): d is LinkDevice => d !== null);
+  }
+
+  private socketOf(deviceId: string): WebSocket | undefined {
+    return this.ctx.getWebSockets(deviceId).find((ws) => ws.deserializeAttachment() !== null);
+  }
+
+  private tellDevices(): void {
+    this.tell(linkList(this.linked()), () => true);
+  }
+
+  private tell(text: string, to: (d: LinkDevice) => boolean): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const device = ws.deserializeAttachment() as LinkDevice | null;
+      if (!device || !to(device)) continue;
+      try {
+        ws.send(text);
+      } catch {
+        // It is closing; webSocketClose tells the others.
+      }
+    }
+  }
+
   /** The Worker linked these rooms (CenturyRoom.linkHub) and passes on their state. */
   async noteRooms(rows: Array<{ roomId: string; seq: number; rev: number }>): Promise<void> {
     for (const r of rows) this.roomChangedSync(r.roomId, r.seq, r.rev);
@@ -2571,6 +2668,7 @@ export class SpaceHub extends DurableObject<Env> {
   /** A linked channel room reports a new message or a member change. */
   async roomChanged(roomId: string, seq: number, rev: number): Promise<void> {
     this.roomChangedSync(roomId, seq, rev);
+    this.tell(JSON.stringify({ t: "changed", roomId, seq, rev }), (d) => d.watch);
   }
 
   private roomChangedSync(roomId: string, seq: number, rev: number): void {

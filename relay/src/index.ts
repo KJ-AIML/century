@@ -1496,8 +1496,21 @@ export default {
           changes: 1,
           // Chat attachments: /r/<room>/v1/files.
           files: 1,
+          // The live link between devices: GET /v1/link (WebSocket).
+          link: 1,
           configured: Boolean(env.RELAY_SECRET && env.RELAY_SECRET.trim()),
         });
+      }
+
+      // One device asks another to act (link.ts). The full secret only: a guest's device key
+      // reaches one Space's conversations, never somebody's computer.
+      if (path === "/v1/link" && request.method === "GET") {
+        const expected = env.RELAY_SECRET?.trim();
+        if (!expected) return jsonResponse({ error: "Relay is not configured yet. Run `npx wrangler secret put RELAY_SECRET`." }, 503);
+        const auth = request.headers.get("authorization") || "";
+        const given = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+        if (!given || !(await timingSafeStringEqual(given, expected))) return jsonResponse({ error: "Invalid relay access secret." }, 403);
+        return env.SPACE_HUB.getByName("tenant-" + (await sha256Hex(expected)).slice(0, 24)).fetch(request);
       }
 
       // A device key is valid for exactly one Space on this tenant.
