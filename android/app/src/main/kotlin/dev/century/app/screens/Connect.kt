@@ -20,6 +20,7 @@ import dev.century.app.ui.*
 import dev.century.core.Me
 import dev.century.core.Relay
 import dev.century.core.RelayError
+import dev.century.app.BuildConfig
 import dev.century.core.relayAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
     fun go() {
         if (!ready) return
         badUrl = null; badPassword = null
-        val address = relayAddress(url)
+        val address = relayAddress(url, BuildConfig.DEBUG)
         if (address == null) { badUrl = tr("Use the relay's https address, as on your computer.", "ใส่ที่อยู่ https ของ relay เหมือนบนคอม"); return }
         busy = true
         scope.launch {

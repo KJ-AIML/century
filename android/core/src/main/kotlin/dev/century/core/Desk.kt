@@ -1,11 +1,14 @@
 package dev.century.core
 
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -24,10 +27,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /** Where the phone keeps what it has read, so it opens at once and works without a connection. */
 interface Shelf { fun read(): String?; fun write(text: String) }
+
+/** One file per sign-in, so nothing read or written for one relay is ever shown in or sent to another. */
+class Shelves(private val dir: File) {
+    fun of(signIn: String): Shelf = object : Shelf {
+        override fun read() = runCatching { file(signIn).readText() }.getOrNull()
+        /** Whole or not at all: a phone can stop at any moment. */
+        @Synchronized override fun write(text: String) { runCatching { val next = File(dir, "$PRE$signIn.new"); next.writeText(text); next.renameTo(file(signIn)) } }
+    }
+    /** Removes what other sign-ins left behind. */
+    fun keepOnly(signIn: String?) { dir.listFiles { f -> f.name.startsWith(PRE) && (signIn == null || f.name != "$PRE$signIn.json") }?.forEach { it.delete() } }
+    private fun file(signIn: String) = File(dir, "$PRE$signIn.json")
+    private companion object { const val PRE = "desk" }
+}
 
 @Serializable data class Edit(val messageId: String, val body: String? = null, val editedAt: Long? = null, val deletedAt: Long? = null, val pinnedAt: Long? = null, val pinExcerpt: String = "", val rev: Long = 0)
 @Serializable data class Edits(val rev: Long = 0, val meta: List<Edit> = emptyList())
@@ -70,7 +87,10 @@ data class DeskState(
 data class Unread(val posts: Int, val named: Int)
 
 /** Everything the phone shows of one relay, kept up to date while it is started. */
-class Desk(val relay: Relay, private val shelf: Shelf, private val scope: CoroutineScope, private val now: () -> Long = System::currentTimeMillis) {
+class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, private val now: () -> Long = System::currentTimeMillis) {
+    /** All work of this desk, so [close] can end it. */
+    private val life = SupervisorJob(parent.coroutineContext[Job])
+    private val scope = CoroutineScope(parent.coroutineContext + life)
     val link = Link(relay, scope)
     private val _state = MutableStateFlow(DeskState(kept = shelf.read()?.let { runCatching { json.decodeFromString<Kept>(it) }.getOrNull() } ?: Kept()))
     val state: StateFlow<DeskState> = _state.asStateFlow()
@@ -81,8 +101,16 @@ class Desk(val relay: Relay, private val shelf: Shelf, private val scope: Corout
     private val refreshing = Mutex()
     private var jobs: List<Job> = emptyList()
 
+    @Volatile private var front = false
+    private val turn = Mutex()
+    /** The app came to the screen or left it. In a quick row of these the last one counts. */
+    fun front(on: Boolean): Job { front = on; return scope.launch { turn.withLock { if (front) start() else stop() } } }
+
+    /** Ends everything of this sign-in and waits for it. After this nothing is sent or kept. */
+    suspend fun close() { front = false; life.cancelAndJoin(); link.stop() }
+
     @Synchronized fun start() {
-        if (jobs.any { it.isActive }) return
+        if (!life.isActive || jobs.any { it.isActive }) return
         link.start()
         jobs = listOf(
             scope.launch { link.state.collect { s -> _state.update { it.copy(link = s) }; if (s == LinkState.On) { launch { refresh() } } } },
@@ -229,11 +257,11 @@ class Desk(val relay: Relay, private val shelf: Shelf, private val scope: Corout
 
     /**
      * Answers a request: on its computer when that is connected, else by a post its computer reads later.
-     * A command is only ever run by [run]; here it can be turned down or its outcome told.
+     * A post never allows anything ([Need.takes]), and a command is only ever run by [run].
      */
     suspend fun answer(need: Need, label: String, answer: Map<String, JsonElement>) {
+        if (!need.takes((answer["choice"] as? JsonPrimitive)?.contentOrNull)) throw OrderError("That computer is not connected.")
         if (need.computer.isNotEmpty()) { order(need.computer, "prompt.answer", "promptId" to JsonPrimitive(need.id), *answer.toList().toTypedArray()); return }
-        if (need.spec.kind == "run" && answer["choice"] != JsonPrimitive("decline")) throw OrderError("That computer is not connected.")
         if (need.channelId.isEmpty()) throw OrderError("That computer is not connected.")
         say(need.spaceId, need.channelId, answerBody(need.id, label, answer, relay.me.name), kind = "note")
     }

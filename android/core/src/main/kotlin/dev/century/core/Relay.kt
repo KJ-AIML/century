@@ -33,13 +33,16 @@ class RelayError(val status: Int, message: String) : IOException(message) {
 /** Who this phone is. `id` is a UUID made once. */
 data class Me(val id: String, val name: String)
 
-/** The relay's address as the owner types or pastes it. Plain http only to this machine itself. */
-fun relayAddress(typed: String): HttpUrl? {
+/**
+ * The relay's address as the owner types or pastes it. HTTPS only. `plain`: a build for development also
+ * takes a relay on this machine itself, or on the computer an emulator runs on.
+ */
+fun relayAddress(typed: String, plain: Boolean = false): HttpUrl? {
     val text = typed.trim().let { if ("://" in it) it else "https://$it" }
     val url = text.toHttpUrlOrNull() ?: return null
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     val own = url.host in setOf("localhost", "127.0.0.1", "10.0.2.2")
-    if (!url.isHttps && !own) return null
+    if (!url.isHttps && !(plain && own)) return null
     return url.newBuilder().encodedPath("/").query(null).fragment(null).build()
 }
 

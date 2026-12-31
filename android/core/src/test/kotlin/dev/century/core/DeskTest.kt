@@ -23,7 +23,7 @@ class DeskTest {
     @Test fun twoPhonesFollowOneConversation() = runBlocking {
         assumeTrue("no relay given", url.isNotEmpty())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        fun desk(name: String, shelf: Shelf, at: String = url) = Desk(Relay(relayAddress(at)!!, secret, Me(UUID.nameUUIDFromBytes(name.toByteArray()).toString(), name)), shelf, scope)
+        fun desk(name: String, shelf: Shelf, at: String = url) = Desk(Relay(relayAddress(at, true)!!, secret, Me(UUID.nameUUIDFromBytes(name.toByteArray()).toString(), name)), shelf, scope)
         val shelf = Memory()
         val one = desk("One", shelf); val two = desk("Two", Memory())
         try {

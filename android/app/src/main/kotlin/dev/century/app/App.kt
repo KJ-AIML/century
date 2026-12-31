@@ -11,8 +11,7 @@ import dev.century.core.Desk
 import dev.century.core.OrderError
 import dev.century.core.Relay
 import dev.century.core.RelayError
-import dev.century.core.Shelf
-import java.io.File
+import dev.century.core.Shelves
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,8 +36,9 @@ class App : Application() {
         language(vault.language)
         scope.launch(Dispatchers.IO) {
             val relay = vault.relay()
+            shelves.keepOnly(if (relay != null) vault.signInId else null)
             val d = relay?.let(::desk)
-            withContext(Dispatchers.Main) { desk = d; open = true; if (front) d?.start() }
+            withContext(Dispatchers.Main) { desk = d; open = true; if (front) d?.front(true) }
         }
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { if (front) desk?.hurry() }
@@ -54,16 +54,11 @@ class App : Application() {
     /** The app is on the screen: only then is it connected. */
     fun front(on: Boolean) {
         front = on
-        val d = desk ?: return
-        if (on) d.start() else scope.launch(Dispatchers.IO) { d.stop() }
+        desk?.front(on)
     }
 
-    private val file get() = File(filesDir, "desk.json")
-    private fun desk(relay: Relay) = Desk(relay, object : Shelf {
-        override fun read() = runCatching { file.readText() }.getOrNull()
-        /** Whole or not at all: a phone can stop at any moment. */
-        @Synchronized override fun write(text: String) { runCatching { val next = File(filesDir, "desk.new"); next.writeText(text); next.renameTo(file) } }
-    }, scope)
+    private val shelves by lazy { Shelves(filesDir) }
+    private fun desk(relay: Relay) = Desk(relay, shelves.of(vault.signInId), scope)
 
     /** Tries the address and password; keeps them only when the relay takes them. Throws [RelayError]. */
     suspend fun signIn(relay: Relay, password: String) {
@@ -73,15 +68,17 @@ class App : Application() {
         withContext(Dispatchers.IO) {
             vault.signIn(relay.url.toString(), password, relay.me.name)
             val d = desk(vault.relay() ?: relay)
-            withContext(Dispatchers.Main) { desk = d; if (front) d.start() }
+            shelves.keepOnly(vault.signInId)
+            withContext(Dispatchers.Main) { desk = d; if (front) d.front(true) }
         }
     }
 
-    /** Forgets the password and everything read from the relay. */
+    /** Forgets the password and everything read from the relay. The sign-in page opens when that is done. */
     fun signOut() {
         val old = desk
+        open = false
         desk = null
-        scope.launch(Dispatchers.IO) { old?.stop(); vault.signOut(); file.delete() }
+        scope.launch(Dispatchers.IO) { old?.close(); vault.signOut(); shelves.keepOnly(null); withContext(Dispatchers.Main) { open = true } }
     }
 
     companion object { lateinit var me: App; private set }

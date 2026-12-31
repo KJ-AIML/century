@@ -46,8 +46,8 @@ class RequestsTest {
 
     @Test fun anAddressIsSafe() {
         assertEquals("https://relay.example.dev/", relayAddress(" relay.example.dev/v1/x?y=1 ").toString())
-        assertEquals("http://127.0.0.1:8787/", relayAddress("http://127.0.0.1:8787").toString())
-        for (bad in listOf("", "http://relay.example.dev", "ftp://x", "https://user:pw@relay.example.dev", "https://")) assertNull(bad, relayAddress(bad))
+        assertEquals("http://127.0.0.1:8787/", relayAddress("http://127.0.0.1:8787", plain = true).toString())
+        for (bad in listOf("", "http://relay.example.dev", "ftp://x", "http://127.0.0.1:8787", "http://10.0.2.2:8787", "http://localhost", "https://user:pw@relay.example.dev", "https://")) assertNull(bad, relayAddress(bad))
         assertFalse(Relay(relayAddress("relay.example.dev")!!, "hidden-word", Me("i", "n")).toString().contains("hidden-word"))
     }
 }

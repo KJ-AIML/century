@@ -62,7 +62,14 @@ data class Need(
 ) {
     /** A command runs on its own computer only, and that computer has to be on. */
     val canRun get() = spec.kind == "run" && computer.isNotEmpty()
+    /**
+     * Whether this answer may be given. What a post says can differ from what the computer asks, so without
+     * that computer only a plain question is answered; anything else can be read and turned down.
+     */
+    fun takes(choice: String?) = computer.isNotEmpty() || choice in NO || spec.kind == "question" && choice == null
 }
+/** The choices that allow nothing. */
+val NO = setOf("deny", "reject", "decline")
 
 /** Requests in one conversation that have no answer yet, oldest first. */
 fun openRequests(spaceId: String, channelId: String, posts: List<Message>): List<Need> {

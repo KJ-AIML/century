@@ -26,19 +26,23 @@ class Vault(private val context: Context) {
     val url: String get() = prefs.getString("url", "")!!
     val name: String get() = prefs.getString("name", null) ?: Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
+    /** Another one at each sign-in: what the phone keeps belongs to it. */
+    val signInId: String get() = prefs.getString("signIn", "")!!
+
     /** The relay the owner signed in to. Null: not yet, or the key is gone (then the password is asked again). */
     fun relay(): Relay? {
-        val address = relayAddress(url.ifEmpty { return null }) ?: return null
+        val address = relayAddress(url.ifEmpty { return null }, BuildConfig.DEBUG) ?: return null
+        if (signInId.isEmpty()) return null
         val sealed = prefs.getString("password", null) ?: return null
         val password = runCatching { open(sealed) }.getOrNull() ?: return null
         return Relay(address, password, Me(deviceId, name))
     }
 
     fun signIn(url: String, password: String, name: String) =
-        prefs.edit().putString("url", url).putString("password", seal(password)).putString("name", name).apply()
+        prefs.edit().putString("url", url).putString("password", seal(password)).putString("name", name).putString("signIn", UUID.randomUUID().toString()).apply()
 
     fun signOut() {
-        prefs.edit().remove("password").apply()
+        prefs.edit().remove("password").remove("signIn").commit()
         runCatching { store().deleteEntry(ALIAS) }
     }
 

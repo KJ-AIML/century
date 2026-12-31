@@ -26,11 +26,11 @@ class LiveRelayTest {
     @Test fun aPhoneReadsWritesAndGivesOrders() = runBlocking {
         assumeTrue("no relay given", url.isNotEmpty())
         val me = Me(UUID.randomUUID().toString(), "Pixel ทดสอบ")
-        val relay = Relay(relayAddress(url)!!, secret, me)
+        val relay = Relay(relayAddress(url, true)!!, secret, me)
         assertEquals(1, relay.health().link); assertEquals(1, relay.health().posts)
         val wrong = runCatching { Relay(relay.url, "wrong", me).spaces() }.exceptionOrNull() as RelayError
         assertTrue(wrong.wrongPassword)
-        assertEquals(0, (runCatching { Relay(relayAddress("http://127.0.0.1:9")!!, "x", me).spaces() }.exceptionOrNull() as RelayError).status)
+        assertEquals(0, (runCatching { Relay(relayAddress("http://127.0.0.1:9", true)!!, "x", me).spaces() }.exceptionOrNull() as RelayError).status)
 
         val space = relay.spaces().first()
         val chat = relay.space(space.id).shown.first { it.kind == "chat" }

@@ -163,16 +163,14 @@ private fun picked(q: Question, picks: List<String>, other: String = ""): Pair<S
         }
         if (n.spec.trust == "hooks") Note(tr("Hooks can run outside the sandbox after you trust them. Look at them in the agent's terminal first.", "hooks รันนอก sandbox ได้หลังจากเชื่อถือ ดูรายการในเทอร์มินัลของเอเจนต์ก่อน"), "shield", c.warnFg, Modifier.padding(top = 14.dp))
         if (there) Note(tr("Look at this one on a computer: it changes more than fits here.", "รายการนี้ดูบนคอมจะเห็นครบกว่า"), "monitor", modifier = Modifier.padding(top = 14.dp))
-        if (n.computer.isEmpty()) Note(tr("Its computer is not connected. Your answer waits in the conversation until it is.", "คอมของเอเจนต์ไม่ได้เชื่อมต่ออยู่ คำตอบจะรออยู่ในห้องจนกว่าคอมเปิด"), "clock", modifier = Modifier.padding(top = 14.dp))
+        if (n.computer.isEmpty()) Note(tr("Its computer is not connected, so this can't be checked against what it asks. You can say no now, or allow it when it is on.", "คอมของเอเจนต์ไม่ได้เชื่อมต่ออยู่ จึงเทียบกับคำขอจริงบนเครื่องไม่ได้ ตอนนี้ปฏิเสธได้ ถ้าจะอนุญาตให้รอคอมเปิดก่อน"), "clock", modifier = Modifier.padding(top = 14.dp))
         if (n.spec.options.any { it.reason } || n.spec.text || n.spec.options.isEmpty()) { Spacer(Modifier.height(16.dp)); Field(text, { text = it.take(2000) }, if (n.spec.options.any { it.reason }) tr("Reason if you say no (optional)", "เหตุผลถ้าไม่อนุญาต (ไม่บังคับ)") else tr("Type what the terminal asks for", "พิมพ์สิ่งที่เทอร์มินัลถาม"), lines = 2) }
     }
     if (!open) { Closed(); return }
     fun give(id: String?, label: String) = act.go(id ?: "text") { desk.answer(n, label, buildMap { if (id != null) put("choice", JsonPrimitive(id)); if (text.isNotBlank()) put("text", JsonPrimitive(text.trim())) }); nav.back() }
     Foot {
-        if (n.spec.options.isEmpty()) Btn(tr("Send", "ส่ง"), Modifier.fillMaxWidth(), Look.Primary, "send", enabled = text.isNotBlank(), busy = act.busy != null) { give(null, text) }
-        val no = setOf("deny", "reject", "decline")
-        val shown = if (there) n.spec.options.filter { it.id in no } else n.spec.options
-        val yes = shown.filter { it.id !in no }; val refuse = shown.filter { it.id in no }
+        if (n.spec.options.isEmpty() && n.takes(null)) Btn(tr("Send", "ส่ง"), Modifier.fillMaxWidth(), Look.Primary, "send", enabled = text.isNotBlank(), busy = act.busy != null) { give(null, text) }
+        val yes = if (there) emptyList() else n.spec.options.filter { it.id !in NO && n.takes(it.id) }; val refuse = n.spec.options.filter { it.id in NO }
         // Trusting hooks is never the suggested choice.
         yes.forEachIndexed { i, o -> Btn(optionWord(n, o.id, o.label), Modifier.fillMaxWidth(), if (i == 0 && n.spec.trust != "hooks") (if (n.spec.kind == "permission") Look.Go else Look.Primary) else Look.Plain, busy = act.busy == o.id, enabled = act.busy == null || act.busy == o.id) { give(o.id, o.label) } }
         refuse.forEach { o -> Btn(optionWord(n, o.id, o.label), Modifier.fillMaxWidth(), Look.No, busy = act.busy == o.id, enabled = act.busy == null || act.busy == o.id) { give(o.id, o.label) } }
@@ -196,6 +194,7 @@ private fun picked(q: Question, picks: List<String>, other: String = ""): Pair<S
             Item(run.cwd, tr("In this folder", "ในโฟลเดอร์นี้"), { Sq("folder") }, wrap = true)
             run.heli?.let { h -> Item(tr("Gives permission through Heli", "ให้สิทธิ์ผ่าน Heli"), (h.actions + h.folders).joinToString(", ") + (h.minutes?.let { tr(" · $it minutes", " · $it นาที") } ?: ""), { Sq("shield", c.warnFg) }, wrap = true) }
         }
+        if (run.heli != null) Note(tr("This gives agents a permission on that computer until it runs out. Read the whole list and the command before you run it.", "คำสั่งนี้ให้สิทธิ์เอเจนต์บนคอมเครื่องนั้นจนกว่าจะหมดเวลา อ่านรายการและคำสั่งให้ครบก่อนรัน"), "shield", c.warnFg, Modifier.padding(top = 14.dp))
         if (started) {
             Head(if (running) tr("Running on $computer", "กำลังรันบน $computer") else tr("Ended", "จบแล้ว") + (t?.exit?.let { tr(" with exit code $it", " ด้วยรหัส $it") } ?: "")) { Dot(if (running) c.warnFg else if (t?.exit == 0) c.okFg else c.dangerFg) }
             Terminal(watch(n.computer, "promptId", n.id), Modifier.heightIn(min = 160.dp, max = 380.dp))

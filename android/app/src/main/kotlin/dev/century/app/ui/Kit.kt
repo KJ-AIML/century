@@ -95,8 +95,8 @@ enum class Look { Plain, Primary, Go, No, Ghost }
         .heightIn(min = 60.dp).padding(16.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         lead?.invoke()
         Column(Modifier.weight(1f)) {
-            Txt(title, Type.strong, titleColor, max = if (wrap) 6 else 1)
-            if (sub.isNotEmpty()) Txt(sub, Type.small, c.fgMuted, max = if (wrap) 6 else 1)
+            Txt(title, Type.strong, titleColor, max = if (wrap) Int.MAX_VALUE else 1)
+            if (sub.isNotEmpty()) Txt(sub, Type.small, c.fgMuted, max = if (wrap) Int.MAX_VALUE else 1)
         }
         trail?.invoke()
     }
