@@ -235,6 +235,7 @@ fn a_command_runs_only_as_it_was_shown_and_can_be_watched_and_typed_in() {
     assert!(r.ask("agent.type", json!({"promptId": id, "data": "x".repeat(4001)})).is_err());
     let orders = settings(&r.team, "desktop.remoteGet", &json!({})).unwrap()["orders"].clone();
     assert_eq!((&orders[0]["device"], &orders[0]["op"], &orders[0]["target"]), (&json!("Pixel"), &json!("agent.type"), &json!(id)));
+    assert_eq!(orders[0]["name"], "Try it");
     assert!(!orders.to_string().contains("phone\\r"), "what was typed is not written down");
     r.core.shutdown();
 }

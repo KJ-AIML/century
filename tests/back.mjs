@@ -106,3 +106,30 @@ console.log("back ok");
   setChatLang({});
 }
 console.log("phone ok");
+
+// ---- Orders from my other devices (ui/remote-control.js) ----
+{
+  const { orderText, remoteGroup } = await import("../ui/remote-control.js");
+  const ui = { row: (a, b, c) => `<div>${a}|${b}|${c}</div>`, group: (a, b) => `<h3>${a}</h3>${b}`, sw: (on, l, act, id, extra) => `<button data-act="${act}" aria-checked="${on}"${extra}></button>` };
+  assert.equal(remoteGroup({}, ui), "", "before it is read, and in an app without it");
+  const at = Date.now(), order = { at, op: "agent.type", name: evil, device: evil, times: 6 };
+  const off = remoteGroup({ remote: { on: false, relays: [{ label: "Home", state: "on" }], orders: [order] } }, ui);
+  assert.match(off, /remote-toggle" aria-checked="false"[\s\S]*Latest orders[\s\S]*Typed to [\s\S]*6 times/);
+  assert.doesNotMatch(off, /Ready for orders|Home/, "no link is shown while it is off");
+  const on = remoteGroup({ remoteBusy: true, remoteError: evil, remote: { on: true, relays: [{ label: evil, state: "old" }, { label: "Home", state: "on" }, { label: "x", state: "new-state" }], orders: [] } }, ui);
+  assert.match(on, /aria-checked="true" disabled[\s\S]*older version[\s\S]*Home\|Ready for orders[\s\S]*Connecting/);
+  assert.doesNotMatch(on, /Latest orders/);
+  assert.doesNotMatch(on + off, /<img src=x/);
+  assert.match(remoteGroup({ remote: { on: true, relays: [], orders: [] } }, ui), /No Space on a relay yet/);
+  // Every action that is written down has words, in both languages.
+  const { readFileSync } = await import("node:fs");
+  const table = readFileSync(new URL("../src-tauri/src/remote.rs", import.meta.url), "utf8");
+  const changes = [...table.matchAll(/^    Action\("([\w.]+)", "[^"]*", &\[[^\]]*\], true,/gm)].map((m) => m[1]);
+  assert.ok(changes.length > 15, String(changes.length));
+  for (const language of ["en", "th"]) {
+    setChatLang({ settings: { language } });
+    for (const op of changes) { assert.notEqual(orderText({ op, name: "Molt" }), op, op); assert.doesNotMatch(orderText({ op }), /undefined|null/, op); }
+  }
+  setChatLang({});
+}
+console.log("remote control ok");

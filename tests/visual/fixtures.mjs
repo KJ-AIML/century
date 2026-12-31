@@ -136,8 +136,8 @@ function richSnapshot(base, mode) {
       requests: on ? [{ id: 'nr', sessionId: 's1', runId: 'x', workspaceId: 'ws1', taskId: 't3', label: 'Allow “npm run build:tokens”?', status: 'pending', createdAt: now - 600000 }] : [],
       sessions: snap.sessions.map((x) => ['s1', 's2', 's4'].includes(x.id) ? { ...x, mode: 'linked', runner: 'in_app', status: 'ready', locator: x.provider + ' · in Century · ws', ...(x.id === 's2' ? { worktree: '/w/molt', branch: 'century/molt' } : {}) } : x),
       night: { cards, shifts: [{ workspaceId: 'ws1', keep: 30, usd: 3, startMin: 1380, endMin: 420, nightly: after ? 1 : 0, state: on ? 'running' : after ? 'planned' : 'off', startsAt: now + 14 * H, endsAt: now + 6 * H, lastFrom: on ? now - 2 * H : after ? now - 9 * H : 0, lastUntil: after ? now - H : 0, note: '' }],
-        routines: [routine('r1', 's2', 'สรุปงานเช้า', 127, 510, 1, [{ seq: 2, at: now - H, state: 'done', note: '' }]), routine('r2', 's1', 'เช็ก dependency', 2, 420, 0, [{ seq: 1, at: now - 30 * H, state: 'missed', note: '' }]),
-          routine('r3', 's4', 'Tidy the board', 32, 1020, 0, [{ seq: 3, at: now - 50 * H, state: 'failed', note: 'silent' }], { enabled: 0, offReason: 'fails', fails: 3 })] } };
+        routines: [routine('r1', 's2', 'สรุปงานเช้า', 127, 510, 1, [{ seq: 2, at: Date.now() - H, state: 'done', note: '' }]), routine('r2', 's1', 'เช็ก dependency', 2, 420, 0, [{ seq: 1, at: now - 30 * H, state: 'missed', note: '' }]),
+          routine('r3', 's4', 'Tidy the board', 32, 1020, 0, [{ seq: 3, at: Date.now() - 50 * H, state: 'failed', note: 'silent' }], { enabled: 0, offReason: 'fails', fails: 3 })] } };
   }
   if (mode === 'memory') return { ...snap, memory: [{ id: 'mem1', workspaceId: 'ws1', taskId: 't1', messageId: 'mm1', sessionId: 's1', agent: 'Jackal', fact: 'การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space', ref: 'ui/board.js', replaces: '', state: 'open', createdAt: now - 1500000 }] };
   if (mode !== 'back') return snap;
@@ -797,9 +797,15 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // notify: 'named' = posts that name you on two Local cards (ui/named-marks.js).
     const NAMED = NOTIFY === 'named' ? { t2: { workspaceId: 'ws1', mentions: 2, ids: ['n2', 'n3'] }, t3: { workspaceId: 'ws1', mentions: 1, ids: ['z1'] } } : {};
     let unreadT1 = NOTIFY ? { unread: 3, mentions: 1, readSeq: 3, lastSeq: 6, firstUnreadSeq: 4 } : null;
+    let REMOTE = { on: false, relays: [], orders: ${JSON.stringify(Boolean(rich))} ? [
+      { seq: 3, at: Date.now() - 20 * 60000, device: 'KJ’s phone', op: 'agent.start', name: 'Molt', times: 1 },
+      { seq: 2, at: Date.now() - 22 * 60000, device: 'KJ’s phone', op: 'run.start', name: 'Build the release version', times: 1 },
+      { seq: 1, at: Date.now() - 96 * 60000, device: 'KJ-WIN', op: 'agent.type', name: 'Jackal', times: 6 }] : [] };
     const handlers = {
       'phone.notify.save': (p) => { if (p.app === 'telegram' && p.chatId === '0') throw 'Notification service rejected the credentials (HTTP 401).'; SNAP.phoneNotify = { ...SNAP.phoneNotify, configured: true, app: p.app || SNAP.phoneNotify.app, enabled: p.enabled !== false, disabledReason: null, lang: p.lang }; return SNAP.phoneNotify; },
       'phone.notify.test': (p) => { if (p.chatId === '0') throw 'Notification service rejected the credentials (HTTP 401).'; return { ok: true, app: p.app }; },
+      'desktop.remoteGet': () => REMOTE,
+      'desktop.remoteSet': (p) => (REMOTE = { ...REMOTE, on: p.on, relays: p.on ? [{ relayId: 'home', label: 'Personal', state: 'on' }, { relayId: 'work', label: 'Work (EVH)', state: 'old' }] : [] }),
       'phone.notify.delete': () => (SNAP.phoneNotify = { configured: false, app: null, enabled: false }),
       'unread.named': () => ({ tasks: NAMED }),
       'unread.namedSeen': (p) => {

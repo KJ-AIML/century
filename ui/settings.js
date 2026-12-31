@@ -5,6 +5,7 @@ import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
 import { profilePanel } from "./relay-profiles.js";
+import { remoteGroup } from "./remote-control.js";
 import { updatesGroup } from "./updates.js";
 import { AGENT_PICTURES, setAgentPicture } from "./faces.js";
 
@@ -292,6 +293,7 @@ export function settingsPage(state) {
     ({ lead, body } = libraryPanel(state));
   } else if (page === "relay") {
     ({ lead, body } = profilePanel(state));
+    body += remoteGroup(state, { row, group, sw });
   } else if (page === "keyboard") {
     lead = t("Shortcuts work in every place.", "ปุ่มลัดใช้ได้ในทุกที่");
     const mac = isMac();

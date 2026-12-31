@@ -35,7 +35,9 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     match op {
         "remote.get" => Ok(json!({
             "on": is_on(db)?,
-            "orders": query(db, "SELECT seq,at,device,device_id AS deviceId,op,target,times FROM remote_orders", "ORDER BY seq DESC LIMIT 30", [])?,
+            "orders": query(db, "SELECT seq,at,device,device_id AS deviceId,op,target,times,
+                coalesce((SELECT name FROM sessions WHERE id=target),(SELECT name FROM workspaces WHERE id=target),
+                  (SELECT json_extract(spec,'$.title') FROM agent_prompts WHERE id=target),'') AS name FROM remote_orders", "ORDER BY seq DESC LIMIT 30", [])?,
         })),
         "remote.set" => {
             let on = p["on"].as_bool().ok_or("Say on or off.")?;

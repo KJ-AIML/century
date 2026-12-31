@@ -96,6 +96,7 @@ import { installRunRequests } from "./run-request.js";
 import { installReadyCheck } from "./ready-check.js";
 import { installAway } from "./away.js";
 import { installPhone } from "./phone-notify.js";
+import { installRemote } from "./remote-control.js";
 import { installCardTransfer } from "./card-transfer.js";
 import { installSuggestedCards } from "./suggested-cards.js";
 import { agentCards, installTurns } from "./turns.js";
@@ -1992,7 +1993,7 @@ async function act(button) {
   // R10 Settings: section nav, and Done returns to the view Settings was opened from.
   if (action === "settings-page" && SETTINGS_PAGES.some((p) => p.id === id)) {
     state.settingsPage = id;
-    if (id === "relay") state.relayProfiles = await invoke("relay.list");
+    if (id === "relay") [state.relayProfiles] = await Promise.all([invoke("relay.list"), remote.load()]);
     if (state.view !== "settings") { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); }
     else paint();
     $("page").querySelector(".set-panel h2")?.focus({ preventScroll: true });
@@ -3869,6 +3870,7 @@ installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installReadyCheck({ state, invoke, refresh: () => refresh(), paint: () => paint(), announce,
   openCard: (id) => openTask(id), closeModal: () => closeModal(), openChanges: (sessionId) => { openReview(state, sessionId); paint(); } });
+const remote = installRemote({ state, invoke, paint: () => paint() });
 const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog,
   openSettings: () => { state.settingsPage = "notifications"; state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); } });
 installFirstDay({ paint: () => paint(), announce: (text) => announce(text) });
