@@ -2,7 +2,7 @@
 //! may, and has checked that the agent belongs to a Space of the relay the order came through).
 use super::{field, is_in_app, Controller, Reply};
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// Most characters typed at once. Long text belongs in the conversation.
@@ -20,6 +20,24 @@ const NIGHT_CARD: &[&str] = &["workspaceId", "taskId", "sessionId", "picked", "s
 const ROUTINE: &[&str] = &["id", "workspaceId", "sessionId", "taskId", "title", "body", "days", "atMin", "onlyNew", "enabled", "offReason", "fails", "lastDue", "runs"];
 
 const SUGGESTION: &[&str] = &["id", "workspaceId", "sessionId", "agent", "fact", "ref", "replaces", "createdAt"];
+
+/// Usage rows as one row per project, agent and day.
+fn sums(rows: &[Value], names: &HashMap<&str, &Value>, offset: i64) -> Value {
+    let mut out: BTreeMap<(String, String, String, i64), (i64, f64, i64)> = BTreeMap::new();
+    for r in rows {
+        let text = |k: &str| r[k].as_str().unwrap_or("").to_owned();
+        let day = (r["at"].as_i64().unwrap_or(0) + offset.clamp(-1440, 1440) * 60_000).div_euclid(86_400_000);
+        let sum = out.entry((text("workspaceId"), text("sessionId"), text("provider"), day)).or_default();
+        sum.0 += r["input"].as_i64().unwrap_or(0) + r["output"].as_i64().unwrap_or(0);
+        match r["costUsd"].as_f64() {
+            Some(usd) => sum.1 += usd,
+            None => sum.2 += 1,
+        }
+    }
+    out.into_iter().map(|((ws, id, provider, day), (tokens, usd, unpriced))| {
+        json!({"workspaceId": ws, "name": names.get(id.as_str()), "sessionId": id, "provider": provider, "day": day, "tokens": tokens, "usd": usd, "unpriced": unpriced})
+    }).collect()
+}
 
 /// Only these fields leave the computer: no folders, no keys, nothing added to the board later.
 pub(crate) fn only(row: &Value, keys: &[&str]) -> Value {
@@ -75,6 +93,28 @@ impl Controller {
             "prompts": data["prompts"].as_array().into_iter().flatten().filter(|r| mine(r)).map(prompt_shown).collect::<Vec<_>>(),
             "tools": rows(&data["installedTools"], &|_| true, &["provider", "installed", "supportsManaged"]),
         }))
+    }
+
+    /// What the agents of these projects used in the last 32 days, summed per agent and day:
+    /// single turns are far too many for one answer. `offset`: the asking device's minutes from UTC.
+    /// `local`: what the CLIs wrote down themselves (`scan_local_usage`).
+    pub(crate) fn remote_costs(&self, spaces: &Value, offset: i64, local: &Value) -> Reply {
+        let places: HashSet<&str> = spaces.as_array().into_iter().flatten().filter_map(|s| s["workspaceId"].as_str()).collect();
+        let data = self.dispatch("snapshot", json!({"archivedWorkspace": false}))?;
+        let names: HashMap<&str, &Value> = data["sessions"].as_array().into_iter().flatten().filter_map(|s| Some((s["id"].as_str()?, &s["name"]))).collect();
+        let mut rows = Vec::new();
+        for ws in &places {
+            for mut row in self.store.apply("insights.read", json!({"workspaceId": ws, "byCard": true}))?["cardUsage"].as_array().cloned().unwrap_or_default() {
+                row["workspaceId"] = json!(ws);
+                rows.push(row);
+            }
+        }
+        // A CLI's own records and its reported turns can be the same work: an agent's reports go first.
+        let direct: HashSet<String> = rows.iter().filter_map(|r| r["sessionId"].as_str().map(str::to_owned)).collect();
+        rows.extend(local["cardUsage"].as_array().into_iter().flatten().filter(|r| {
+            r["workspaceId"].as_str().is_some_and(|w| places.contains(w)) && !r["sessionId"].as_str().is_some_and(|id| direct.contains(id))
+        }).cloned());
+        Ok(sums(&rows, &names, offset))
     }
 
     /// Ends an agent. As with End agent in the window, it does not come back at the next launch.

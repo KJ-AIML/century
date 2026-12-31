@@ -152,11 +152,10 @@ fn every_answer_holds_the_listed_fields_and_no_folders() {
     answered["spec"]["run"].as_object_mut().unwrap().remove("cwd");
     let made = r.ask("agent.create", json!({"workspaceId": r.ws, "name": "New", "provider": "Pi", "worktree": true}));
     let memory = r.ask("memory.get", json!({"workspaceId": r.ws})).unwrap();
-    let usage = r.ask("usage", json!({"workspaceId": r.ws})).unwrap();
     let log = r.ask("agent.log", json!({"sessionId": r.agent})).unwrap();
     let night = r.ask("night.shift", json!({"workspaceId": r.ws, "keep": 20})).unwrap();
     assert_eq!(night, json!(true));
-    for v in [&session, &status, &changes, &file, &answered, &memory, &usage, &log] {
+    for v in [&session, &status, &changes, &file, &answered, &memory, &log] {
         no_folders(&r, v);
         assert!(!v.to_string().contains("sentinel"), "{v}");
     }
@@ -312,4 +311,19 @@ fn a_link_is_wanted_for_each_relay_with_a_space_and_again_when_the_relay_changes
     assert_ne!(wanted(&r.team)[relay].print, second[relay].print);
     store.test_execute("UPDATE relay_profiles SET state='disconnected' WHERE id=?1", &[relay]);
     assert!(!wanted(&r.team).contains_key(relay));
+}
+
+#[test]
+fn costs_are_summed_per_agent_and_day_for_the_projects_of_this_relay_only() {
+    let r = rig();
+    r.on();
+    let scope = r.team.store().apply("remote.scope", json!({"relay": ""})).unwrap();
+    let row = |ws: &str, at: i64, usd: Value| json!({"workspaceId": ws, "sessionId": r.agent, "provider": "Pi", "at": at, "input": 10, "output": 5, "costUsd": usd, "model": "m", "cwd": "/secret"});
+    let day = 86_400_000;
+    // 20:00 UTC is the next day in Thailand.
+    let local = json!({"cardUsage": [row(&r.ws, day * 100 + 1, json!(0.5)), row(&r.ws, day * 100 + 20 * 3_600_000, json!(1.0)), row(&r.ws, day * 101 + 1, Value::Null), row("other", day * 100, json!(9.0))]});
+    let out = r.core.remote_costs(&scope, 420, &local).unwrap();
+    assert_eq!(out, json!([
+        {"workspaceId": r.ws, "sessionId": r.agent, "name": "Loki", "provider": "Pi", "day": 100, "tokens": 15, "usd": 0.5, "unpriced": 0},
+        {"workspaceId": r.ws, "sessionId": r.agent, "name": "Loki", "provider": "Pi", "day": 101, "tokens": 30, "usd": 1.0, "unpriced": 1}]));
 }

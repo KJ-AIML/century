@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../.."), out = join(root, "android/app/src/main/kotlin/dev/century/app/ui");
 const NAMES = ["activity", "agents", "alert", "arrow", "ask", "bell", "board", "book", "bookmark", "branch", "card", "chat", "check", "clip", "clock", "cloud", "copy", "corner", "dots", "down", "eye", "eye-off", "file", "flag", "folder", "gauge",
-  "hash", "image", "inbox", "info", "key", "laptop", "left", "link", "list", "monitor", "moon", "open", "pencil", "people", "pin", "play", "plus", "prompt", "refresh", "right", "search", "send", "settings", "shield", "stack", "stop", "sun", "tool", "trash", "up", "user", "x", "box", "leave"];
+  "hash", "image", "inbox", "info", "key", "laptop", "left", "link", "list", "monitor", "moon", "open", "pencil", "people", "pin", "play", "plus", "prompt", "refresh", "right", "search", "send", "settings", "shield", "stack", "stop", "sun", "tool", "trash", "up", "user", "x", "box", "leave", "chart", "minimize"];
 const src = readFileSync(join(root, "ui/visuals.js"), "utf8"), start = src.indexOf("const paths = {");
 const paths = new Function(src.slice(start, src.indexOf("\n};", start) + 3) + "\nreturn paths;")();
 const num = (tag, k, d = 0) => Number(tag.match(new RegExp(`\\b${k}="([^"]+)"`))?.[1] ?? d);

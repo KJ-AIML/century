@@ -84,7 +84,7 @@ const ACTIONS: &[Action] = &[
     Action("routine.run", "desktop.routineRun", &["routineId"], true, &[]),
     Action("memory.get", "desktop.memoryGet", &["workspaceId"], false, MEMORY),
     Action("memory.change", "desktop.memoryChange", &["workspaceId", "action", "id", "text", "ref", "replaces", "taskId", "messageId"], true, MEMORY),
-    Action("usage", "insights.read", &["workspaceId", "byCard"], false, &["workspaceId", "holds", "cardUsage", "accounts", "usage", "plans", "source"]),
+    Action("costs", "", &["workspaceId", "offsetMin"], false, &["workspaceId", "sessionId", "name", "provider", "day", "tokens", "usd", "unpriced"]),
     Action("quotas", "", &["workspaceId"], false, &["fetchedAt", "accounts"]),
 ];
 
@@ -268,6 +268,7 @@ fn order(team: &Arc<Team>, core: &Arc<Controller>, relay: &str, from: &Value, op
         "agent.look" => core.remote_look(&Value::Object(p)),
         "agent.type" => core.remote_type(&Value::Object(p)),
         "run.start" => core.remote_run(&Value::Object(p)),
+        "costs" => core.remote_costs(&store.apply("remote.scope", json!({"relay": relay}))?, p["offsetMin"].as_i64().unwrap_or(0), &crate::store::local_usage::scan_local_usage(&store)),
         "quotas" => crate::route(team, core, "quotas.live", json!({})),
         _ => crate::route(team, core, inner, Value::Object(p)),
     }
