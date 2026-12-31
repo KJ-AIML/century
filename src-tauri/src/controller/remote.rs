@@ -11,16 +11,16 @@ const TYPED_MAX: usize = 4_000;
 const LOOK_WAIT: Duration = Duration::from_secs(12);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
-const SESSION: &[&str] = &["id", "workspaceId", "name", "provider", "mode", "status", "statusReason", "runId", "taskId", "model", "effort",
+pub(crate) const SESSION: &[&str] = &["id", "workspaceId", "name", "provider", "mode", "status", "statusReason", "runId", "taskId", "model", "effort",
     "branch", "updatedAt", "listening", "terminalAttention", "context", "autostartReason", "exitTail"];
-const PROMPT: &[&str] = &["id", "taskId", "sessionId", "messageId", "source", "spec", "status", "answer", "answerLabel", "answeredBy",
+pub(crate) const PROMPT: &[&str] = &["id", "taskId", "sessionId", "messageId", "source", "spec", "status", "answer", "answerLabel", "answeredBy",
     "answeredDevice", "answeredAt", "createdAt", "terminal"];
 const SHIFT: &[&str] = &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly", "state", "startsAt", "endsAt", "lastFrom", "lastUntil", "note"];
 const NIGHT_CARD: &[&str] = &["workspaceId", "taskId", "sessionId", "picked", "state", "note", "sentAt", "doneAt", "spaceId", "threadId", "title", "name", "answer"];
 const ROUTINE: &[&str] = &["id", "workspaceId", "sessionId", "taskId", "title", "body", "days", "atMin", "onlyNew", "enabled", "offReason", "fails", "lastDue", "runs"];
 
 /// Only these fields leave the computer: no folders, no keys, nothing added to the board later.
-fn only(row: &Value, keys: &[&str]) -> Value {
+pub(crate) fn only(row: &Value, keys: &[&str]) -> Value {
     let mut out = Map::new();
     for key in keys {
         if let Some(v) = row.get(*key).filter(|v| !v.is_null()) {
@@ -28,6 +28,14 @@ fn only(row: &Value, keys: &[&str]) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// A request as its post in the channel shows it (crate::prompts::checked_spec names every field). The
+/// command and its folders are in it: the owner approves exactly those.
+pub(crate) fn prompt_shown(row: &Value) -> Value {
+    let mut out = only(row, PROMPT);
+    out["spec"] = crate::prompts::checked_spec(&row["spec"]).unwrap_or(Value::Null);
+    out
 }
 
 fn key_of(p: &Value) -> Result<String, String> {
@@ -60,8 +68,9 @@ impl Controller {
         Ok(json!({
             "computer": data["thisDevice"], "platform": data["thisPlatform"], "version": data["appVersion"],
             "spaces": spaces.as_array().into_iter().flatten().map(|s| only(s, &["localId", "spaceId", "name", "workspaceId"])).collect::<Vec<_>>(),
-            "agents": agents, "on": on, "prompts": rows(&data["prompts"], &mine, PROMPT), "night": night,
-            "tools": data["installedTools"],
+            "agents": agents, "on": on, "night": night,
+            "prompts": data["prompts"].as_array().into_iter().flatten().filter(|r| mine(r)).map(prompt_shown).collect::<Vec<_>>(),
+            "tools": rows(&data["installedTools"], &|_| true, &["provider", "installed", "supportsManaged"]),
         }))
     }
 

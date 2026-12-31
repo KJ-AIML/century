@@ -640,15 +640,22 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     return id;
   }
 
-  /** null: the channel itself (a person's device, checked by the Space route that asks). */
-  private fileGrant(tokenHash: string): string | null {
+  /**
+   * Who uses a file. The member route (/r/<room>/v1/files) takes an agent's own grant only, never the
+   * room's admin token. `asChannel` is for the Space route, which has checked the full password itself
+   * and passes the admin token: then it is the channel (null).
+   */
+  private fileGrant(tokenHash: string, asChannel: boolean): string | null {
     const denied = "Group invitation unavailable.";
     const meta = this.ctx.storage.sql
       .exec("SELECT closed_at FROM room_meta WHERE slot = 1")
       .toArray()[0];
     if (!meta) throw new HttpError(403, denied);
     if (meta.closed_at) throw new HttpError(410, CHANNEL_DELETED);
-    if (this.isRoomAdmin(tokenHash)) return null;
+    if (asChannel) {
+      if (!this.isRoomAdmin(tokenHash)) throw new HttpError(403, denied);
+      return null;
+    }
     const grant = this.ctx.storage.sql
       .exec("SELECT session_id FROM grants WHERE token_hash = ?", tokenHash)
       .toArray()[0];
@@ -679,10 +686,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** POST /r/<room>/v1/files: stores one attachment (deduplicated by sha256 in this room). */
-  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array, part: string | null = null): Promise<FileRpcResult> {
+  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array, part: string | null = null, asChannel = false): Promise<FileRpcResult> {
     try {
       await this.checkedDevice(tokenHash);
-      const sessionId = this.fileGrant(tokenHash);
+      const sessionId = this.fileGrant(tokenHash, asChannel);
       if (sessionId === null && part !== null) throw new HttpError(400, "Invalid excerpt ID.");
       const mime = baseMime(rawMime);
       if (!FILE_MIMES.has(mime)) throw new HttpError(415, "This file type is not supported.");
@@ -764,10 +771,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** GET /r/<room>/v1/files/<id>: the stored bytes. */
-  async readFile(tokenHash: string, id: string): Promise<FileRpcResult> {
+  async readFile(tokenHash: string, id: string, asChannel = false): Promise<FileRpcResult> {
     try {
       await this.checkedDevice(tokenHash);
-      this.fileGrant(tokenHash);
+      this.fileGrant(tokenHash, asChannel);
       const row = this.ctx.storage.sql
         .exec("SELECT name, mime, size, source_id FROM room_files WHERE id = ?", id)
         .toArray()[0];
@@ -1513,17 +1520,17 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
 type RoomStub = DurableObjectStub<CenturyRoom>;
 
-/** One attachment into a room, for whoever `tokenHash` is there. */
-async function uploadTo(stub: RoomStub, tokenHash: string, request: Request, excerpt: string | null): Promise<Response> {
+/** One attachment into a room: from the member `tokenHash` belongs to, or from the channel itself (`asChannel`). */
+async function uploadTo(stub: RoomStub, tokenHash: string, request: Request, excerpt: string | null, asChannel = false): Promise<Response> {
   const mime = baseMime(request.headers.get("content-type"));
   if (!FILE_MIMES.has(mime)) return jsonResponse({ error: "This file type is not supported." }, 415);
   const bytes = await readBytes(request, MAX_FILE_BYTES);
-  const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes, excerpt);
+  const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes, excerpt, asChannel);
   return rawJsonResponse(res.bodyJson, res.status);
 }
 
-async function serveFrom(stub: RoomStub, tokenHash: string, fileId: string): Promise<Response> {
-  const res = await stub.readFile(tokenHash, fileId.toLowerCase());
+async function serveFrom(stub: RoomStub, tokenHash: string, fileId: string, asChannel = false): Promise<Response> {
+  const res = await stub.readFile(tokenHash, fileId.toLowerCase(), asChannel);
   if (res.status !== 200 || !res.bytes) return rawJsonResponse(res.bodyJson, res.status);
   return new Response(res.bytes, {
     status: 200,
@@ -1952,8 +1959,8 @@ export default {
             const res = await stub.writePost(admin, await readRawBody(request));
             return rawJsonResponse(res.bodyJson, res.status);
           }
-          if (what === "files" && !fileId && request.method === "POST") return await uploadTo(stub, admin, request, null);
-          if (what === "files" && fileId && request.method === "GET") return await serveFrom(stub, admin, fileId);
+          if (what === "files" && !fileId && request.method === "POST") return await uploadTo(stub, admin, request, null, true);
+          if (what === "files" && fileId && request.method === "GET") return await serveFrom(stub, admin, fileId, true);
           return jsonResponse({ error: "Method not allowed." }, 405);
         }
 

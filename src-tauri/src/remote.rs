@@ -11,9 +11,17 @@
 //! - An order is only about a project of a Space on the relay it came through (store/remote.rs checks
 //!   every ID it names). Local projects, and Spaces of another relay, are out of reach.
 //! - A command an agent asked for runs only when the order holds the same command.
+//! - What goes back is listed too (the last part of each action): no program paths, session locators or
+//!   worktree folders, and the folders in an error are cut out ([`Folders`]). On purpose they do go when
+//!   they are what the owner is looking at: the command an agent asks for with the folder it runs in and
+//!   the folders of a Heli permission (nobody should approve those unseen; the request's own post in the
+//!   channel holds the same), the agent's screen and log, and the lines of a changed file.
+//! - `quotas` is about the accounts of this computer, not one project. It gives the percentages and reset
+//!   times only: no account name, e-mail address, or credential file.
 //! - Agents have no way in: the `century-board` command has nothing that sends or answers here.
 //! - Each order is written down with the device it came from, and Settings shows the last ones. The
 //!   device's name is what that device says it is. The relay password is what is checked.
+use crate::controller::remote::{only, prompt_shown, PROMPT, SESSION};
 use crate::controller::Controller;
 use crate::team::Team;
 use serde_json::{json, Map, Value};
@@ -21,6 +29,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,38 +49,42 @@ const AT_ONCE: usize = 16;
 const RESULT_MAX: usize = 240 * 1024;
 
 /// An action: its name on the link, the operation behind it here ("" is handled in [`act`]), the
-/// parameters it takes, and whether it changes something (then it is written down).
-struct Action(&'static str, &'static str, &'static [&'static str], bool);
+/// parameters it takes, whether it changes something (then it is written down), and the fields of its
+/// answer that leave this computer. No fields: the answer is only that it was done.
+struct Action(&'static str, &'static str, &'static [&'static str], bool, &'static [&'static str]);
+
+const MEMORY: &[&str] = &["workspaceId", "spaceId", "exists", "notes", "max"];
 
 const ACTIONS: &[Action] = &[
-    Action("board", "", &[], false),
-    Action("agent.create", "", &["workspaceId", "name", "provider", "mode", "taskId", "model", "effort", "worktree", "firstMessage"], true),
-    Action("agent.start", "session.reopen", &["sessionId"], true),
-    Action("agent.stop", "", &["sessionId"], true),
-    Action("agent.model", "session.configure", &["sessionId", "model", "effort", "restart"], true),
-    Action("agent.models", "session.models", &["workspaceId", "provider"], false),
-    Action("agent.look", "", &["sessionId", "promptId", "at"], false),
-    Action("agent.type", "", &["sessionId", "promptId", "data"], true),
-    Action("agent.log", "session.logs", &["sessionId"], false),
-    Action("run.start", "", &["promptId", "command"], true),
-    Action("run.stop", "run.stop", &["promptId"], true),
-    Action("prompt.answer", "prompt.answer", &["promptId", "choice", "text", "answers", "selected", "other"], true),
-    Action("work.status", "worktree.status", &["sessionId"], false),
-    Action("work.changes", "review.summary", &["taskId", "sessionId", "base", "scope"], false),
-    Action("work.file", "review.file", &["taskId", "sessionId", "base", "scope", "section", "path", "head"], false),
-    Action("work.commit", "worktree.commit", &["sessionId", "message"], true),
-    Action("work.merge", "worktree.merge", &["sessionId"], true),
-    Action("night.shift", "desktop.nightShift", &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly"], true),
-    Action("night.card", "desktop.nightCard", &["workspaceId", "taskId", "sessionId", "picked", "spaceId", "title", "rank"], true),
-    Action("night.go", "desktop.nightGo", &["workspaceId", "action"], true),
-    Action("routine.save", "desktop.routineSave", &["routineId", "workspaceId", "sessionId", "title", "body", "days", "atMin", "onlyNew"], true),
-    Action("routine.enable", "desktop.routineEnable", &["routineId", "enabled"], true),
-    Action("routine.delete", "desktop.routineDelete", &["routineId"], true),
-    Action("routine.run", "desktop.routineRun", &["routineId"], true),
-    Action("memory.get", "desktop.memoryGet", &["workspaceId"], false),
-    Action("memory.change", "desktop.memoryChange", &["workspaceId", "action", "id", "text", "ref", "replaces", "taskId", "messageId"], true),
-    Action("usage", "insights.read", &["workspaceId", "byCard"], false),
-    Action("quotas", "", &["workspaceId"], false),
+    Action("board", "", &[], false, &["computer", "platform", "version", "spaces", "agents", "on", "prompts", "night", "tools"]),
+    Action("agent.create", "", &["workspaceId", "name", "provider", "mode", "taskId", "model", "effort", "worktree", "firstMessage"], true, SESSION),
+    Action("agent.start", "session.reopen", &["sessionId"], true, SESSION),
+    Action("agent.stop", "", &["sessionId"], true, &[]),
+    Action("agent.model", "session.configure", &["sessionId", "model", "effort", "restart"], true, SESSION),
+    Action("agent.models", "session.models", &["workspaceId", "provider"], false, &["provider", "models", "efforts"]),
+    Action("agent.look", "", &["sessionId", "promptId", "at"], false, &["at", "same", "lines", "row", "col", "cols", "rows", "live", "exit"]),
+    Action("agent.type", "", &["sessionId", "promptId", "data"], true, &[]),
+    Action("agent.log", "session.logs", &["sessionId"], false, &["role", "body", "createdAt"]),
+    Action("run.start", "", &["promptId", "command"], true, &[]),
+    Action("run.stop", "run.stop", &["promptId"], true, &[]),
+    Action("prompt.answer", "prompt.answer", &["promptId", "choice", "text", "answers", "selected", "other"], true, PROMPT),
+    Action("work.status", "worktree.status", &["sessionId"], false, &["exists", "branch", "baseBranch", "ahead", "behind", "dirtyCount", "dirtyFiles", "changedFiles", "stat", "canMerge", "mergeBlocker"]),
+    Action("work.changes", "review.summary", &["taskId", "sessionId", "base", "scope"], false, &["ok", "problem", "title", "reason", "bases", "head", "branch", "scope", "base", "mergeBase", "ambiguousBases", "ahead", "behind",
+        "committed", "staged", "unstaged", "untracked", "totals", "session", "taskId"]),
+    Action("work.file", "review.file", &["taskId", "sessionId", "base", "scope", "section", "path", "head"], false, &["ok", "problem", "title", "reason", "branch", "path", "oldPath", "status", "section", "hunks", "binary", "truncated", "lines", "session", "taskId"]),
+    Action("work.commit", "worktree.commit", &["sessionId", "message"], true, &["committed", "branch", "commit", "fileCount", "message"]),
+    Action("work.merge", "worktree.merge", &["sessionId"], true, &["merged", "branch", "baseBranch", "commit", "ahead"]),
+    Action("night.shift", "desktop.nightShift", &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly"], true, &[]),
+    Action("night.card", "desktop.nightCard", &["workspaceId", "taskId", "sessionId", "picked", "spaceId", "title", "rank"], true, &[]),
+    Action("night.go", "desktop.nightGo", &["workspaceId", "action"], true, &[]),
+    Action("routine.save", "desktop.routineSave", &["routineId", "workspaceId", "sessionId", "title", "body", "days", "atMin", "onlyNew"], true, &[]),
+    Action("routine.enable", "desktop.routineEnable", &["routineId", "enabled"], true, &[]),
+    Action("routine.delete", "desktop.routineDelete", &["routineId"], true, &[]),
+    Action("routine.run", "desktop.routineRun", &["routineId"], true, &[]),
+    Action("memory.get", "desktop.memoryGet", &["workspaceId"], false, MEMORY),
+    Action("memory.change", "desktop.memoryChange", &["workspaceId", "action", "id", "text", "ref", "replaces", "taskId", "messageId"], true, MEMORY),
+    Action("usage", "insights.read", &["workspaceId", "byCard"], false, &["workspaceId", "holds", "cardUsage", "accounts", "usage", "plans", "source"]),
+    Action("quotas", "", &["workspaceId"], false, &["fetchedAt", "accounts"]),
 ];
 
 /// Parameters that name something, checked by `remote.check` before anything happens.
@@ -119,9 +132,102 @@ fn pick(p: &Value, keys: &[&str]) -> Map<String, Value> {
     keys.iter().filter_map(|k| Some(((*k).to_owned(), p.get(*k).filter(|v| !v.is_null())?.clone()))).collect()
 }
 
-/// One order from another device, checked and done.
+/// The folders of this computer that an order may touch, and the words shown instead of them.
+struct Folders(Vec<(String, &'static str)>);
+
+impl Folders {
+    fn of(team: &Team, relay: &str, session: &Value) -> Folders {
+        let store = team.store();
+        let mut list = Vec::new();
+        let mut add = |path: &str, word| {
+            if Path::new(path).components().count() > 1 {
+                list.push((path.to_owned(), word));
+                if let Ok(real) = Path::new(path).canonicalize() {
+                    list.push((real.to_string_lossy().into_owned(), word));
+                }
+            }
+        };
+        for space in store.apply("remote.scope", json!({"relay": relay})).unwrap_or_default().as_array().into_iter().flatten() {
+            if let Ok(ws) = store.apply("workspace.get", json!({"workspaceId": space["workspaceId"]})) {
+                add(ws["path"].as_str().unwrap_or(""), "[project]");
+            }
+        }
+        if session.is_string() {
+            let row = store.apply("session.get", json!({"sessionId": session})).unwrap_or_default();
+            add(row["worktree"].as_str().unwrap_or(""), "[worktree]");
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            add(&home.to_string_lossy(), "~");
+        }
+        // The longest first: a project is inside the home folder.
+        list.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
+        list.dedup();
+        Folders(list)
+    }
+
+    fn cut(&self, text: &str) -> String {
+        self.0.iter().fold(text.to_owned(), |text, (path, word)| text.replace(path.as_str(), word))
+    }
+
+    /// Cuts them out of the sentences Century or Git wrote, wherever they are in an answer.
+    fn cut_in(&self, v: &mut Value) {
+        match v {
+            Value::Object(o) => o.iter_mut().for_each(|(key, v)| match v {
+                Value::String(s) if matches!(&**key, "reason" | "mergeBlocker" | "statusReason" | "error" | "exitTail") => *s = self.cut(s),
+                _ => self.cut_in(v),
+            }),
+            Value::Array(a) => a.iter_mut().for_each(|v| self.cut_in(v)),
+            _ => {}
+        }
+    }
+}
+
+/// One order from another device: checked, done, and answered with the listed fields only.
 fn act(team: &Arc<Team>, core: &Arc<Controller>, relay: &str, from: &Value, op: &str, params: &Value) -> Result<Value, String> {
-    let Action(name, inner, keys, changes) = ACTIONS.iter().find(|a| a.0 == op).ok_or("This computer does not do that for another device.")?;
+    let done = order(team, core, relay, from, op, params);
+    let folders = || Folders::of(team, relay, &params["sessionId"]);
+    let mut out = match done {
+        Ok(v) => shown(op, &v),
+        Err(e) => return Err(folders().cut(&e)),
+    };
+    // A screen is asked for all the time and has none of these sentences.
+    if op != "agent.look" {
+        folders().cut_in(&mut out);
+    }
+    Ok(out)
+}
+
+/// What another device gets to see of an answer.
+fn shown(op: &str, v: &Value) -> Value {
+    let keys = ACTIONS.iter().find(|a| a.0 == op).map_or(&[][..], |a| a.4);
+    if keys.is_empty() {
+        return json!(true);
+    }
+    match (op, v) {
+        (_, Value::Array(rows)) => rows.iter().map(|r| only(r, keys)).collect(),
+        ("prompt.answer", v) => prompt_shown(v),
+        ("quotas", v) => {
+            let mut out = only(v, keys);
+            out["accounts"] = v["accounts"].as_array().into_iter().flatten().map(quota).collect();
+            out
+        }
+        _ => only(v, keys),
+    }
+}
+
+/// One account's limits. The label of an added credential is its e-mail address or file name.
+fn quota(account: &Value) -> Value {
+    let mut out = only(account, &["provider", "plan", "status", "fetchedAt"]);
+    out["groups"] = account["groups"].as_array().into_iter().flatten().map(|g| {
+        let mut group = only(g, &["title"]);
+        group["rows"] = g["rows"].as_array().into_iter().flatten().map(|r| only(r, &["label", "remainingPercent", "resetAtMs", "detail"])).collect();
+        group
+    }).collect();
+    out
+}
+
+fn order(team: &Arc<Team>, core: &Arc<Controller>, relay: &str, from: &Value, op: &str, params: &Value) -> Result<Value, String> {
+    let Action(name, inner, keys, changes, _) = ACTIONS.iter().find(|a| a.0 == op).ok_or("This computer does not do that for another device.")?;
     let mut p = pick(params, keys);
     let store = team.store();
     let mut named = pick(params, &NAMES);
@@ -162,13 +268,6 @@ fn act(team: &Arc<Team>, core: &Arc<Controller>, relay: &str, from: &Value, op: 
         "agent.type" => core.remote_type(&Value::Object(p)),
         "run.start" => core.remote_run(&Value::Object(p)),
         "quotas" => crate::route(team, core, "quotas.live", json!({})),
-        "memory.get" | "memory.change" => {
-            let mut out = crate::route(team, core, inner, Value::Object(p))?;
-            if let Some(o) = out.as_object_mut() {
-                o.remove("path");
-            }
-            Ok(out)
-        }
         _ => crate::route(team, core, inner, Value::Object(p)),
     }
 }

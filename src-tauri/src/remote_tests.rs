@@ -59,7 +59,7 @@ fn only_the_listed_actions_exist() {
         assert!(r.ask(op, json!({"sessionId": r.agent, "workspaceId": r.ws, "on": true})).unwrap_err().contains("does not do that"), "{op}");
     }
     // Every action but `board` names what it is about, or it could not be checked.
-    for Action(name, _, keys, _) in ACTIONS.iter().filter(|a| a.0 != "board") {
+    for Action(name, _, keys, ..) in ACTIONS.iter().filter(|a| a.0 != "board") {
         assert!(keys.iter().any(|k| NAMES.contains(k)), "{name}");
         assert!(r.ask(name, json!({})).is_err(), "{name}");
     }
@@ -77,10 +77,128 @@ fn the_board_leaves_out_folders_and_other_projects() {
     let board = r.ask("board", json!({})).unwrap();
     let text = board.to_string();
     assert!(!text.contains("Secret agent") && !text.contains("Private"), "{text}");
-    assert!(!board["agents"].to_string().contains(&*r.dir.path().to_string_lossy()), "{text}");
+    // The one folder in it is the one the command runs in: the owner approves command and folder together.
+    let mut rest = board.clone();
+    let cwd = rest["prompts"][0]["spec"]["run"].as_object_mut().unwrap().remove("cwd").unwrap();
+    assert!(Path::new(cwd.as_str().unwrap()).is_absolute());
+    no_folders(&r, &rest);
+    for tool in board["tools"].as_array().unwrap() {
+        assert!(tool.as_object().unwrap().keys().all(|k| ["provider", "installed", "supportsManaged"].contains(&&**k)), "{tool}");
+    }
     assert_eq!(board["spaces"][0]["spaceId"], "sp1");
     assert_eq!(board["on"], json!([{"taskId": r.task, "sessionId": r.agent}]));
     assert_eq!((&board["prompts"][0]["id"], &board["prompts"][0]["spec"]["run"]["command"]), (&json!(id), &json!("echo hi")));
+}
+
+/// No absolute path in any text of an answer, on any system.
+fn no_folders(r: &Rig, v: &Value) {
+    match v {
+        Value::Object(o) => o.values().for_each(|v| no_folders(r, v)),
+        Value::Array(a) => a.iter().for_each(|v| no_folders(r, v)),
+        Value::String(s) => assert!(!Path::new(s).is_absolute() && !s.contains(&*r.dir.path().to_string_lossy()), "{s}"),
+        _ => {}
+    }
+}
+
+fn keys(v: &Value) -> Vec<&str> {
+    v.as_object().unwrap().keys().map(|k| &**k).collect()
+}
+
+#[test]
+fn every_answer_holds_the_listed_fields_and_no_folders() {
+    let r = rig();
+    r.on();
+    let store = r.team.store();
+    let git = |dir: &Path, args: &[&str]| {
+        let out = std::process::Command::new("git").arg("-C").arg(dir)
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?} {}", String::from_utf8_lossy(&out.stderr));
+    };
+    let repo = r.dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "one"]);
+    let tree = r.dir.path().join("sentinel-tree");
+    git(&repo, &["worktree", "add", "-q", "-b", "side", tree.to_str().unwrap()]);
+    std::fs::write(tree.join("b.txt"), "two\n").unwrap();
+    store.test_execute("UPDATE workspaces SET path=?1 WHERE id=?2", &[repo.to_str().unwrap(), &r.ws]);
+    store.test_execute("UPDATE sessions SET locator='sentinel-locator'", &[]);
+    store.apply("session.worktree", json!({"sessionId": r.agent, "path": tree, "branch": "side"})).unwrap();
+    // The row the window gets does hold them, so this test would notice.
+    let own = store.apply("session.get", json!({"sessionId": r.agent})).unwrap().to_string();
+    assert!(own.contains("sentinel-locator") && own.contains("sentinel-tree"), "{own}");
+
+    let session = r.ask("agent.model", json!({"sessionId": r.agent, "model": "", "effort": ""})).unwrap();
+    assert_eq!(session["id"], json!(r.agent));
+    let status = r.ask("work.status", json!({"sessionId": r.agent})).unwrap();
+    assert_eq!((&status["branch"], &status["dirtyCount"]), (&json!("side"), &json!(1)));
+    let changes = r.ask("work.changes", json!({"sessionId": r.agent, "taskId": r.task, "base": "main"})).unwrap();
+    assert_eq!((&changes["ok"], &changes["untracked"]["files"][0]["path"]), (&json!(true), &json!("b.txt")));
+    let file = r.ask("work.file", json!({"sessionId": r.agent, "taskId": r.task, "base": "main", "section": "untracked", "path": "b.txt"})).unwrap();
+    assert_eq!(file["hunks"][0]["lines"][0]["s"], "two");
+    let id = r.command("echo hi");
+    let answered = r.ask("prompt.answer", json!({"promptId": id, "choice": "decline", "text": "no"})).unwrap();
+    assert_eq!(answered["status"], "answered");
+    assert!(answered.get("ref").is_none() && answered.get("runId").is_none(), "{answered}");
+    let mut answered = answered;
+    answered["spec"]["run"].as_object_mut().unwrap().remove("cwd");
+    let made = r.ask("agent.create", json!({"workspaceId": r.ws, "name": "New", "provider": "Pi", "worktree": true}));
+    let memory = r.ask("memory.get", json!({"workspaceId": r.ws})).unwrap();
+    let usage = r.ask("usage", json!({"workspaceId": r.ws})).unwrap();
+    let log = r.ask("agent.log", json!({"sessionId": r.agent})).unwrap();
+    let night = r.ask("night.shift", json!({"workspaceId": r.ws, "keep": 20})).unwrap();
+    assert_eq!(night, json!(true));
+    for v in [&session, &status, &changes, &file, &answered, &memory, &usage, &log] {
+        no_folders(&r, v);
+        assert!(!v.to_string().contains("sentinel"), "{v}");
+    }
+    // Pi may not be on this computer: then it is the error that must be clean.
+    let made = made.unwrap_or_else(|e| json!(e));
+    no_folders(&r, &made);
+    let commit = r.ask("work.commit", json!({"sessionId": r.agent, "message": "two"}));
+    no_folders(&r, &commit.unwrap_or_else(|e| json!(e)));
+    // The worktree is gone: every answer about it is an error or a problem, still without its folder.
+    std::fs::remove_dir_all(&tree).unwrap();
+    for (op, p) in [("work.status", json!({"sessionId": r.agent})), ("work.changes", json!({"sessionId": r.agent, "taskId": r.task, "base": "main"})),
+        ("work.commit", json!({"sessionId": r.agent, "message": "x"})), ("work.merge", json!({"sessionId": r.agent}))] {
+        let v = r.ask(op, p).unwrap_or_else(|e| json!(e));
+        no_folders(&r, &v);
+        assert!(!v.to_string().contains("sentinel"), "{op} {v}");
+    }
+    r.core.shutdown();
+}
+
+#[test]
+fn unlisted_fields_and_account_names_are_dropped() {
+    let row = json!({"id": "s", "name": "Loki", "locator": "/x", "worktree": "/y", "path": "/z", "later": 1});
+    for op in ["agent.create", "agent.start", "agent.model"] {
+        assert_eq!(keys(&shown(op, &row)), ["id", "name"], "{op}");
+    }
+    for Action(op, .., fields) in ACTIONS {
+        let v = shown(op, &json!({"path": "/z", "locator": "/x", "later": 1}));
+        assert!(if fields.is_empty() { v == true } else { !v.to_string().contains("later") && !v.to_string().contains("/x") }, "{op} {v}");
+    }
+    assert_eq!(shown("agent.log", &json!([{"role": "a", "body": "b", "path": "/z"}])), json!([{"role": "a", "body": "b"}]));
+    assert_eq!(shown("quotas", &json!({"fetchedAt": 1, "scannedDirs": ["/keys"], "accounts": [{"id": "cred:Claude:me@example.test.json",
+        "label": "me@example.test", "provider": "Claude", "plan": "Max", "status": "ok", "error": "/keys/a", "groups": [{"title": "G", "description": "d",
+        "rows": [{"label": "Weekly", "remainingPercent": 40, "account": "me"}]}]}]})),
+        json!({"fetchedAt": 1, "accounts": [{"provider": "Claude", "plan": "Max", "status": "ok", "groups": [{"title": "G", "rows": [{"label": "Weekly", "remainingPercent": 40}]}]}]}));
+}
+
+#[test]
+fn folders_are_cut_out_of_errors() {
+    let r = rig();
+    r.on();
+    let folders = Folders::of(&r.team, "", &Value::Null);
+    // The project's folder as the board has it.
+    let project = r.team.store().apply("workspace.get", json!({"workspaceId": r.ws})).unwrap()["path"].as_str().unwrap().to_owned();
+    let said = folders.cut(&format!("fatal: cannot open '{}'", Path::new(&project).join("x.txt").display()));
+    assert!(said.starts_with("fatal: cannot open '[project]") && said.ends_with("x.txt'"), "{said}");
+    let mut v = json!({"problem": "failed", "reason": project, "files": [{"path": "src/a.rs"}]});
+    folders.cut_in(&mut v);
+    assert_eq!(v, json!({"problem": "failed", "reason": "[project]", "files": [{"path": "src/a.rs"}]}));
 }
 
 #[test]
