@@ -159,11 +159,11 @@ fn spawn_shell(
             (wide(powershell()?.as_os_str())?, command, environment)
         }
         // PowerShell takes the command as UTF-16 in base64, so nothing in it is read as an argument.
-        // Its exit code is the last program's, or 1 when the last command failed.
+        // Whether the last command worked decides: `$LASTEXITCODE` may be an earlier program's.
         Program::Run { command } => {
             use base64::Engine;
             let script = format!(
-                "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n{command}\n$centuryOk = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $centuryOk) {{ exit 1 }}"
+                "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n{command}\n$centuryOk = $?; if ($centuryOk) {{ exit 0 }}; if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}; exit 1"
             );
             let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);

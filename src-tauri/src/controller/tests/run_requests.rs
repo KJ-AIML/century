@@ -113,8 +113,35 @@ fn stop_ends_it_and_it_can_run_again() {
     assert_eq!(r.terminal(&id)["state"], "running");
     // Answered while it runs: it goes on in the Terminal view.
     r.controller.dispatch("prompt.answer", json!({"id": id, "choice": "done"})).unwrap();
-    assert!(r.reply().contains("(still running)"));
+    assert!(r.reply().contains("still running"));
     let key = format!("run:{}", id.as_str().unwrap());
     assert!(r.controller.dispatch("terminal.open", json!({"taskId": key, "cols": 80, "rows": 24})).is_ok());
     r.controller.dispatch("run.stop", json!({"id": id})).unwrap();
+}
+
+/// PowerShell keeps an earlier program's exit code: only the last command counts.
+#[cfg(windows)]
+#[test]
+fn the_exit_code_is_the_last_commands() {
+    let r = rig();
+    for (command, code) in [("cmd /c exit 0\nGet-Item missing-file", 1), ("cmd /c exit 7\nWrite-Host ok", 0), ("cmd /c exit 7", 7), ("if (", 1)] {
+        let id = r.ask(command);
+        r.start(&id);
+        assert_eq!(r.wait(&id, |s| s["state"] == "finished")["exit"], code, "{command}");
+        r.controller.dispatch("prompt.answer", json!({"id": id, "choice": "done"})).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_swapped_after_the_request_is_refused() {
+    let r = rig();
+    let (app, other) = (r.folder.path().join("app"), tempfile::tempdir().unwrap());
+    std::fs::create_dir(&app).unwrap();
+    let id = r.store.apply("prompt.open", json!({"sessionId": r.session["id"], "source": "run",
+        "spec": {"title": "Try it", "why": "Only you can.", "command": "echo made > made.txt", "cwd": app.to_str().unwrap()}})).unwrap()["id"].clone();
+    std::fs::remove_dir(&app).unwrap();
+    std::os::unix::fs::symlink(other.path(), &app).unwrap();
+    assert!(r.controller.dispatch("run.start", json!({"id": id, "cols": 80, "rows": 24})).unwrap_err().contains("changed after"));
+    assert!(!other.path().join("made.txt").exists());
 }

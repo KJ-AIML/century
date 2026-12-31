@@ -56,6 +56,12 @@ runOpen.copied.add("p1");
 assert.deepEqual(acts(needsDetail(s, itemOf(s))), ["run-start", "run-copy", "run-done", "run-failed", "run-decline"]);
 runOpen.copied.clear();
 
+// Project files it runs are named, as text.
+s = make([row({ spec: { ...spec, run: { ...spec.run, files: ["./setup.sh", evil] } } })]);
+html = needsDetail(s, itemOf(s));
+assert.match(html, /This runs files from the project[\s\S]*\.\/setup\.sh/);
+assert.ok(!html.includes(evil));
+
 // Running, finished, failed, stopped.
 const at = (terminal) => { const x = make([row({ terminal })]); return { html: needsDetail(x, itemOf(x)), meta: needsMeta(itemOf(x)) }; };
 let v = at({ state: "running", exit: null, stopped: false, seconds: 3 });

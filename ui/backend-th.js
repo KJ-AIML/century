@@ -11,6 +11,7 @@ const TEXT = {
   "This key is for your own server, so it is not sent to a public provider. Choose another key, or save this one again under Tools & secrets if it changed.": "คีย์นี้ใช้กับเซิร์ฟเวอร์ของคุณเอง จึงไม่ส่งไปให้ผู้ให้บริการสาธารณะ เลือกคีย์อื่น หรือถ้าคีย์เปลี่ยนแล้วให้บันทึกใหม่ในเครื่องมือและความลับ",
   "This key is used with a public provider, so it is not sent to your own server. Save the server's key under its own name.": "คีย์นี้ใช้กับผู้ให้บริการสาธารณะอยู่ จึงไม่ส่งไปที่เซิร์ฟเวอร์ของคุณ บันทึกคีย์ของเซิร์ฟเวอร์แยกเป็นอีกชื่อ",
   "This request is closed.": "คำขอนี้ปิดแล้ว",
+  "The folder of this command changed after it was asked for. Decline it and let the agent ask again.": "โฟลเดอร์ของคำสั่งนี้เปลี่ยนไปหลังจากที่ขอ กดไม่ทำ แล้วให้เอเจนต์ขอใหม่",
   "This command is not running.": "คำสั่งนี้ไม่ได้รันอยู่",
   "Run this on the computer the agent is on.": "ต้องรันบนเครื่องที่เอเจนต์อยู่",
   "Choose a saved key for this server.": "เลือกคีย์ที่บันทึกไว้สำหรับเซิร์ฟเวอร์นี้",

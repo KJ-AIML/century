@@ -18,6 +18,7 @@ impl Controller {
             .ok_or("This request is closed.")?;
         let run = &row["spec"]["run"];
         let command = run["command"].as_str().ok_or("This request has no command.")?.to_owned();
+        crate::run_request::unchanged(run)?;
         let cwd = checked_directory(run["cwd"].as_str().unwrap_or_default())?;
         let key = terminal_key(id);
         let terminal = self.terminals.open_keyed(&key, &cwd, &self.db, size, crate::terminal::Program::Run { command })?;

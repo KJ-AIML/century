@@ -12,7 +12,9 @@
 //!   conversation).
 //! - Century records how the command ended; the terminal's text is not sent to the agent.
 //! - For a Heli permission the agent names the action, the folders and the time. Century writes the
-//!   command from those; an approval command written by the agent is refused.
+//!   command from those. An approval command the agent writes openly is refused, but no filter can
+//!   say what a script does: the request names the project files a command runs, unseen.
+//! - The folders are checked again when it starts (`unchanged`).
 use crate::prompts::{clip, one_line};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -25,6 +27,7 @@ const TITLE_MAX: usize = 120;
 const WHY_MAX: usize = 600;
 const ACTIONS_MAX: usize = 8;
 const FOLDERS_MAX: usize = 8;
+const FILES_MAX: usize = 5;
 const HELI_COMMANDS_MAX: usize = 16;
 /// The longest a permission asked for here may last.
 pub const MINUTES_MAX: i64 = 24 * 60;
@@ -56,8 +59,9 @@ fn holds_key(text: &str) -> bool {
     ).expect("valid key pattern")).is_match(text)
 }
 
-/// Heli commands that approve something. Heli leaves those to a person, so an agent may not write
-/// one here either; it asks with `--heli-permission`.
+/// Heli commands that approve something, written in plain sight. An agent asks for those with
+/// `--heli-permission`. This catches a mistake, not a trick: a script or another spelling passes,
+/// so the owner reads every command, and the request names the files it runs (`named_files`).
 fn approves_in_heli(command: &str) -> bool {
     static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     PATTERN.get_or_init(|| regex::Regex::new(
@@ -86,9 +90,24 @@ fn action_ok(action: &str) -> bool {
         && action.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
 }
 
+/// Folder names a permission may name. The command is hidden behind a summary until the owner asks
+/// for it, so nothing in it may mean something to a shell (PowerShell ends a quote at a curly
+/// apostrophe too, and `cmd` reads `&` or `%` even in an argument).
+fn plain_folder(folder: &str) -> bool {
+    !folder.chars().any(|c| hidden(c) || c == '\n' || c == '\t'
+        || matches!(c, '\'' | '"' | '`' | '$' | '&' | '|' | '<' | '>' | '^' | '%' | '!' | ';' | '*' | '?' | '\u{2018}'..='\u{201F}'))
+}
+
 fn quoted(text: &str, windows: bool) -> String {
     if windows {
-        format!("'{}'", text.replace('\'', "''"))
+        let mut out = String::from("'");
+        for c in text.chars() {
+            if matches!(c, '\'' | '\u{2018}'..='\u{201B}') {
+                out.push(c);
+            }
+            out.push(c);
+        }
+        out + "'"
     } else {
         format!("'{}'", text.replace('\'', "'\\''"))
     }
@@ -129,6 +148,29 @@ fn plain(path: &Path) -> String {
     }
 }
 
+/// Files in `cwd` (or by full path) that the command names: the owner does not see what is in them.
+fn named_files(command: &str, cwd: &Path) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in command.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | ';' | '&' | '|' | '(' | ')' | '<' | '>' | '=')) {
+        if !word.is_empty() && out.len() < FILES_MAX && !out.iter().any(|w| w == word) && cwd.join(word).is_file() {
+            out.push(word.to_owned());
+        }
+    }
+    out
+}
+
+/// Checked again right before the command runs: its folders are still the ones the owner read
+/// (none was moved, or replaced by a link to somewhere else).
+pub(crate) fn unchanged(run: &Value) -> Result<(), String> {
+    let folders = run["heli"]["folders"].as_array().into_iter().flatten().chain([&run["cwd"]]);
+    for folder in folders.map(|f| f.as_str().unwrap_or("")) {
+        if !Path::new(folder).canonicalize().is_ok_and(|real| real.is_dir() && plain(&real) == folder) {
+            return Err("The folder of this command changed after it was asked for. Decline it and let the agent ask again.".into());
+        }
+    }
+    Ok(())
+}
+
 /// What `century-board run-for-me` asked for, checked strictly into a request spec:
 /// `{title, why, command | heli: {actions, folders?, minutes?}, cwd?}`. `folders` are the agent's
 /// own (its worktree and its project's folder), the first one is where the command runs by default.
@@ -147,7 +189,11 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
         Some(cwd) => inside(cwd, &roots)?,
         None => first.clone(),
     };
-    let mut run = json!({"cwd": plain(&cwd)});
+    let shown = plain(&cwd);
+    if shown.chars().any(|c| hidden(c) || c == '\n' || c == '\t') || holds_key(&shown) {
+        return Err("The folder's name has hidden characters or looks like a key.".into());
+    }
+    let mut run = json!({"cwd": shown});
     if input["heli"].is_object() {
         if input["command"].is_string() {
             return Err("Use --command or --heli-permission, not both.".into());
@@ -178,20 +224,23 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
         if folders.len() > FOLDERS_MAX || folders.len() * actions.len() > HELI_COMMANDS_MAX {
             return Err(format!("Ask for fewer permissions at once ({HELI_COMMANDS_MAX} at most: actions times folders)."));
         }
+        if let Some(odd) = folders.iter().find(|f| !plain_folder(f)) {
+            return Err(format!("A permission can't be asked for this folder, because its name has quotes or signs a shell reads: {odd}"));
+        }
         let minutes = match &input["heli"]["minutes"] {
             Value::Null => None,
             m => Some(m.as_i64().filter(|m| (1..=MINUTES_MAX).contains(m)).ok_or(format!("--minutes is 1 to {MINUTES_MAX} (24 hours)."))?),
         };
         run["command"] = json!(heli_command(&actions, &folders, minutes, cfg!(windows)));
         run["heli"] = json!({"actions": actions, "folders": folders, "minutes": minutes});
-        // A folder name can hold a line break or a hidden character too.
-        if run["command"].as_str().unwrap_or("").chars().any(hidden) || folders.iter().any(|f| f.contains(['\n', '\t'])) {
-            return Err("A folder's name has hidden characters.".into());
-        }
     } else {
         let command = checked_command(input["command"].as_str().unwrap_or(""))?;
         if approves_in_heli(&command) {
             return Err("Heli leaves its approvals to a person, so do not write that command. Ask for the permission instead: --heli-permission ACTION --folder PATH --minutes N.".into());
+        }
+        let files = named_files(&command, &cwd);
+        if !files.is_empty() {
+            run["files"] = json!(files);
         }
         run["command"] = json!(command);
     }
@@ -206,6 +255,10 @@ pub(crate) fn checked(run: &Value) -> Option<Value> {
     // A Heli request on Windows and one for many folders is longer than an agent may write.
     let command = run["command"].as_str().filter(|c| !c.trim().is_empty() && c.len() <= 32_000 && !c.chars().any(hidden))?;
     let mut out = json!({"command": command, "cwd": one_line(run["cwd"].as_str()?, 1_000)});
+    let files: Vec<String> = run["files"].as_array().into_iter().flatten().filter_map(Value::as_str).take(FILES_MAX).map(|s| one_line(s, 300)).collect();
+    if !files.is_empty() {
+        out["files"] = json!(files);
+    }
     if run["heli"].is_object() {
         let list = |key: &str, max: usize| -> Vec<String> {
             run["heli"][key].as_array().into_iter().flatten().filter_map(Value::as_str).take(max).map(|s| one_line(s, 1_000)).collect()
@@ -224,7 +277,7 @@ pub(crate) fn checked_answer(answer: &Value, note: &str) -> Result<Value, String
         out["text"] = json!(note);
     }
     if answer["run"].is_object() && choice != "decline" {
-        out["run"] = json!({"exit": answer["run"]["exit"].as_i64(), "stopped": answer["run"]["stopped"] == true});
+        out["run"] = json!({"exit": answer["run"]["exit"].as_i64(), "stopped": answer["run"]["stopped"] == true, "running": answer["run"]["state"] == "running"});
     }
     Ok(out)
 }
@@ -242,7 +295,7 @@ pub(crate) fn answer_label(answer: &Value) -> String {
 pub(crate) fn result(id: &str, answer: &Value, by: &str, device: &str) -> Value {
     let run = &answer["run"];
     json!({"id": id, "status": "answered", "result": answer["choice"], "ranInCentury": run.is_object(),
-        "exitCode": run["exit"], "stopped": run["stopped"] == true, "note": answer["text"].as_str().unwrap_or(""), "by": by, "device": device})
+        "exitCode": run["exit"], "stopped": run["stopped"] == true, "stillRunning": run["running"] == true, "note": answer["text"].as_str().unwrap_or(""), "by": by, "device": device})
 }
 
 /// The reply in the agent's inbox: the outcome in words, then the same as JSON.
@@ -253,7 +306,8 @@ pub(crate) fn reply_body(id: &str, spec: &Value, answer: &Value, by: &str, devic
         (true, _, true) => " (the owner stopped it)".into(),
         (true, Some(0), _) => " (finished without errors)".into(),
         (true, Some(code), _) => format!(" (exit code {code})"),
-        (true, None, _) => " (still running)".into(),
+        (true, None, _) if run["running"] == true => " (the command is still running, so there is no exit code)".into(),
+        (true, None, _) => " (it ended without an exit code)".into(),
     };
     let mut text = format!("Your command request \"{}\": {}{ended}.", spec["title"].as_str().unwrap_or(""), answer_label(answer));
     if let Some(note) = answer["text"].as_str() {
@@ -328,8 +382,14 @@ mod tests {
     #[test]
     fn a_heli_permission_is_written_by_century_and_never_by_the_agent() {
         let dir = tempfile::tempdir().unwrap();
-        let odd = dir.path().join("it's mine");
+        let odd = dir.path().join("my app (ภาษาไทย)");
         std::fs::create_dir(&odd).unwrap();
+        for name in ["it's", "it\u{2019}s", "a$(x)", "a&b", "a%b", "a;b"] {
+            let folder = dir.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            let refused = ask(json!({"heli": {"actions": ["git.push"], "folders": [folder.to_str().unwrap()]}}), dir.path());
+            assert!(refused.unwrap_err().contains("signs a shell reads"), "{name}");
+        }
         let heli = |h: Value| ask(json!({"heli": h}), dir.path());
         let out = heli(json!({"actions": ["git.push", "git.push", "gh.pr-create"], "folders": [odd.to_str().unwrap()], "minutes": 1440})).unwrap();
         let command = out["run"]["command"].as_str().unwrap();
@@ -354,7 +414,27 @@ mod tests {
         let unix = heli_command(&a, &f, Some(5), false);
         assert!(unix.contains("--resource '/a/it'\\''s $(x)' --minutes 5 &&\n"), "{unix}");
         let win = heli_command(&a, &f, None, true);
+        assert!(heli_command(&a, &["C:\\it\u{2019}s".to_owned()], None, true).contains("'C:\\it\u{2019}\u{2019}s'"));
         assert!(win.contains("--resource '/a/it''s $(x)' --scope once\nif ($LASTEXITCODE -ne 0)"), "{win}");
+    }
+
+    #[test]
+    fn the_files_a_command_runs_are_named_and_its_folders_checked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("app")).unwrap();
+        std::fs::write(dir.path().join("app/setup.sh"), "").unwrap();
+        let app = dir.path().join("app");
+        let out = ask(json!({"command": "sh ./setup.sh && sh './setup.sh' missing.sh", "cwd": app.to_str().unwrap()}), dir.path()).unwrap();
+        assert_eq!(out["run"]["files"], json!(["./setup.sh"]));
+        assert_eq!(crate::prompts::checked_spec(&out).unwrap()["run"], out["run"]);
+        unchanged(&out["run"]).unwrap();
+        std::fs::rename(&app, dir.path().join("moved")).unwrap();
+        assert!(unchanged(&out["run"]).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("moved"), &app).unwrap();
+            assert!(unchanged(&out["run"]).unwrap_err().contains("changed after"), "a link in its place");
+        }
     }
 
     #[test]
@@ -368,6 +448,9 @@ mod tests {
         assert_eq!((&block["result"], &block["exitCode"], &block["ranInCentury"]), (&json!("done"), &json!(0), &json!(true)));
         assert!(reply_body("p", &spec, &answer(json!({"choice": "failed", "run": {"exit": 2}})), "You", "Mac").contains("It didn't work (exit code 2)"));
         assert!(reply_body("p", &spec, &answer(json!({"choice": "done"})), "You", "Mac").contains(": Done.\n"));
+        let early = answer(json!({"choice": "done", "run": {"state": "running", "exit": null}}));
+        let body = reply_body("p", &spec, &early, "You", "Mac");
+        assert!(body.contains("still running") && body.contains("\"stillRunning\":true"), "{body}");
         let no = answer(json!({"choice": "decline", "run": {"exit": 0}}));
         assert!(no.get("run").is_none());
         assert!(checked_answer(&json!({"choice": "apply"}), "").is_err());

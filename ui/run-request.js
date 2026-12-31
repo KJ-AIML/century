@@ -20,6 +20,8 @@ export function cleanRun(raw) {
   const command = raw?.command;
   if (typeof command !== "string" || !command.trim() || command.length > COMMAND_MAX) return null;
   const run = { command, cwd: str(raw.cwd, 1000) };
+  const files = (Array.isArray(raw.files) ? raw.files : []).slice(0, 5).filter((x) => typeof x === "string").map((x) => str(x, 300));
+  if (files.length) run.files = files;
   if (raw.heli && typeof raw.heli === "object") {
     const list = (v) => (Array.isArray(v) ? v : []).slice(0, 8).filter((x) => typeof x === "string").map((x) => str(x, 1000));
     const minutes = Number(raw.heli.minutes);
@@ -95,9 +97,11 @@ function askParts(r, place = "needs") {
   if (!r.spec.run) return { body: note(T("This command can't be read here.", "อ่านคำสั่งนี้ที่นี่ไม่ได้"), "alert"), acts: decline };
   const body = (heli ? heliFacts(r) : "") + (shown ? commandBox(r) : "");
   if (r.remote) return { body: body + note(T(`Run this on the computer ${r.agent} is on.`, `ต้องรันบนเครื่องที่ ${r.agent} อยู่`)), acts: decline };
+  const files = r.spec.run.files;
+  const unseen = files ? `<p class="ny-note is-warn rr-note">${icon("alert", 14)}<span>${esc(T("This runs files from the project. What they do is not shown here: ", "คำสั่งนี้รันไฟล์ในโปรเจกต์ ที่นี่ไม่ได้แสดงว่าไฟล์ทำอะไร: "))}<code translate="no">${files.map(esc).join(", ")}</code></span></p>` : "";
   const copied = runOpen.copied.has(r.id);
   return {
-    body: body + note(heli ? T(`Century wrote the command from this list; ${r.agent} did not. You can read all of it first.`, `Century เขียนคำสั่งจากรายการนี้ ${r.agent} ไม่ได้เขียนเอง คุณอ่านคำสั่งเต็มได้ก่อนกด`)
+    body: body + unseen + note(heli ? T(`Century wrote the command from this list; ${r.agent} did not. You can read all of it first.`, `Century เขียนคำสั่งจากรายการนี้ ${r.agent} ไม่ได้เขียนเอง คุณอ่านคำสั่งเต็มได้ก่อนกด`)
       : place === "chat" ? T("Nothing runs until you press the button. A terminal opens in Needs you, and you can type in it.", "ยังไม่มีอะไรรันจนกว่าคุณจะกดปุ่ม เทอร์มินัลจะเปิดในหน้ารอคุณอยู่ และคุณพิมพ์ในนั้นได้")
       : T("Nothing runs until you press the button. It opens a terminal here, and you can type in it.", "ยังไม่มีอะไรรันจนกว่าคุณจะกดปุ่ม เทอร์มินัลจะเปิดตรงนี้ และคุณพิมพ์ในนั้นได้")),
     acts: button(r, "run-start", heli ? T("Approve in terminal", "อนุมัติใน terminal") : T("Run in terminal", "รันใน terminal"), { cls: PRIMARY, glyph: "terminal" }) +
