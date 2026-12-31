@@ -22,6 +22,14 @@ impl Controller {
         let key = terminal_key(id);
         let terminal = self.terminals.open_keyed(&key, &cwd, &self.db, size, crate::terminal::Program::Run { command })?;
         (self.changed)();
+        // The command ends by itself, which changes nothing on the board: tell the window.
+        let (terminals, changed, watched, started) = (self.terminals.clone(), self.changed.clone(), key.clone(), terminal.clone());
+        std::thread::spawn(move || {
+            while terminals.id_of(&watched).as_deref() == Some(started.as_str()) && terminals.is_live(&watched) {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            changed();
+        });
         Ok(json!({"taskId": key, "terminalId": terminal}))
     }
 

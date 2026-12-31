@@ -12,7 +12,7 @@ import { appZoom } from "./app-size.js";
 import { icon } from "./visuals.js";
 import { T, chatTh } from "./chat-th.js";
 import {
-  QUICK_LAUNCHERS, boardCommands, isAgentTab, terminalMode, panelHeight, terminalStatus,
+  QUICK_LAUNCHERS, boardCommands, isAgentTab, isRunTab, terminalMode, panelHeight, terminalStatus,
   terminalPhase, endLabel, exitNote, signalNote,
 } from "./terminal-view.js";
 
@@ -27,7 +27,7 @@ let readingObserved = null, readingObserver = null;
 // showing), the key that gave the dock to another terminal until the tab asks again, and the slot.
 let rightKey = "", yielded = "";
 let slotObserved = null, slotObserver = null, frameTick = 0;
-const SLOT = "#sheet[open] .work-panel:not([hidden]) [data-term-slot]";
+const SLOT = "#sheet[open] .work-panel:not([hidden]) [data-term-slot]", NEEDS_SLOT = "#page .ny-pane [data-term-slot]";
 
 const IS_WIN = typeof navigator !== "undefined" && /Win/i.test(navigator.platform || navigator.userAgent || "");
 const QUICK_BOARD_CMDS = boardCommands(IS_WIN);
@@ -344,6 +344,7 @@ function hideDock() {
 // Focus leaves the terminal: the right panel's active tab, else the composer, else the task title.
 function focusAway() {
   const to = document.querySelector('#sheet[open] .work-panel:not([hidden]) .panel-bar [data-act="panel-tab"][aria-pressed="true"]') ||
+    (place$.view === "inbox" ? document.querySelector("#page .ny-acts .is-primary") : null) ||
     document.getElementById("message") || document.getElementById("desk-title");
   to?.focus({preventScroll:true});
 }
@@ -352,7 +353,7 @@ function focusAway() {
 // tab's own chips and keys stay exposed). The slot is observed; work is coalesced per frame.
 function measureRight() {
   const frame = dock?.parentElement;
-  const slot = document.querySelector(SLOT);
+  const slot = document.querySelector(place$.view === "inbox" ? NEEDS_SLOT : SLOT);
   if (slot !== slotObserved) {
     if (slotObserved) slotObserver.unobserve(slotObserved);
     if (slot) slotObserver.observe(slot);
@@ -428,7 +429,7 @@ function controls() {
   const note = exitNote(row);
   exitBar.hidden = !note || confirming;
   exitText.textContent = note;
-  restart.hidden = !(row.exited || row.failed) || confirming;
+  restart.hidden = !(row.exited || row.failed) || confirming || isRunTab(row.options.taskId);
   restart.disabled = row.closing;
   const disableQuick = !row.id || row.exited || row.closing || row.failed;
   for (const btn of quickBar.querySelectorAll(".terminal-quick-pill")) btn.disabled = disableQuick;
@@ -618,6 +619,17 @@ export async function reattachTaskTerminal(options, { live = false } = {}) {
   if (!existing) return;
   discard(existing);
   await openTaskTerminal(options);
+}
+
+/** Drop the view of a terminal the backend closed (a command you told the agent about). */
+export function dropTerminal(key) {
+  const row = terminals.get(key);
+  if (!row) return;
+  const shown = row === selected;
+  discard(row);
+  if (shown && selected) select(selected);
+  else renderTabs();
+  place();
 }
 
 async function closeTab(row) {
