@@ -136,7 +136,7 @@ fn the_exit_code_is_the_last_commands() {
 #[test]
 fn a_folder_swapped_after_the_request_is_refused() {
     let r = rig();
-    let (app, other) = (r.folder.path().join("app"), tempfile::tempdir().unwrap());
+    let (app, other) = (r.folder.path().canonicalize().unwrap().join("app"), tempfile::tempdir().unwrap());
     std::fs::create_dir(&app).unwrap();
     let id = r.store.apply("prompt.open", json!({"sessionId": r.session["id"], "source": "run",
         "spec": {"title": "Try it", "why": "Only you can.", "command": "echo made > made.txt", "cwd": app.to_str().unwrap()}})).unwrap()["id"].clone();

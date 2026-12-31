@@ -13,7 +13,7 @@
 //! - Century records how the command ended; the terminal's text is not sent to the agent.
 //! - For a Heli permission the agent names the action, the folders and the time. Century writes the
 //!   command from those. An approval command the agent writes openly is refused, but no filter can
-//!   say what a script does: the request names the project files a command runs, unseen.
+//!   say what a script does. The window says so, and names what looks like a file in the command.
 //! - The folders are checked again when it starts (`unchanged`).
 use crate::prompts::{clip, one_line};
 use serde_json::{json, Value};
@@ -27,7 +27,6 @@ const TITLE_MAX: usize = 120;
 const WHY_MAX: usize = 600;
 const ACTIONS_MAX: usize = 8;
 const FOLDERS_MAX: usize = 8;
-const FILES_MAX: usize = 5;
 const HELI_COMMANDS_MAX: usize = 16;
 /// The longest a permission asked for here may last.
 pub const MINUTES_MAX: i64 = 24 * 60;
@@ -61,7 +60,7 @@ fn holds_key(text: &str) -> bool {
 
 /// Heli commands that approve something, written in plain sight. An agent asks for those with
 /// `--heli-permission`. This catches a mistake, not a trick: a script or another spelling passes,
-/// so the owner reads every command, and the request names the files it runs (`named_files`).
+/// so the owner reads every command, and the window says that a program in it can do more.
 fn approves_in_heli(command: &str) -> bool {
     static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     PATTERN.get_or_init(|| regex::Regex::new(
@@ -126,11 +125,18 @@ fn heli_command(actions: &[String], folders: &[String], minutes: Option<i64>, wi
     lines.join(if windows { "\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n" } else { " &&\n" })
 }
 
-/// `path` as a real folder inside one of the agent's own folders.
-fn inside(path: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
+/// `path` as a real folder inside one of the agent's own folders (`own` as the project names them,
+/// `roots` as they are on disk). The text is checked first: nothing outside them is looked up, so a
+/// request can't make Century contact a network share.
+fn inside(path: &str, own: &[&str], roots: &[PathBuf]) -> Result<PathBuf, String> {
     let folder = Path::new(path);
     if !folder.is_absolute() {
         return Err(format!("Use the full path of the folder: {path}"));
+    }
+    let named = own.iter().filter(|p| !p.trim().is_empty()).any(|p| folder.starts_with(p))
+        || roots.iter().any(|root| folder.starts_with(root) || folder.starts_with(plain(root)));
+    if !named || folder.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err(format!("{path} is outside this project's folder."));
     }
     let real = folder.canonicalize().ok().filter(|f| f.is_dir()).ok_or(format!("There is no folder at {path}"))?;
     if !roots.iter().any(|root| real.starts_with(root)) {
@@ -148,19 +154,9 @@ fn plain(path: &Path) -> String {
     }
 }
 
-/// Files in `cwd` (or by full path) that the command names: the owner does not see what is in them.
-fn named_files(command: &str, cwd: &Path) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for word in command.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | ';' | '&' | '|' | '(' | ')' | '<' | '>' | '=')) {
-        if !word.is_empty() && out.len() < FILES_MAX && !out.iter().any(|w| w == word) && cwd.join(word).is_file() {
-            out.push(word.to_owned());
-        }
-    }
-    out
-}
-
 /// Checked again right before the command runs: its folders are still the ones the owner read
-/// (none was moved, or replaced by a link to somewhere else).
+/// (none was moved, or replaced by a link to somewhere else). Another folder put at the same path
+/// passes, as does one swapped while the command runs.
 pub(crate) fn unchanged(run: &Value) -> Result<(), String> {
     let folders = run["heli"]["folders"].as_array().into_iter().flatten().chain([&run["cwd"]]);
     for folder in folders.map(|f| f.as_str().unwrap_or("")) {
@@ -186,7 +182,7 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
     let roots: Vec<PathBuf> = own.iter().filter(|p| !p.trim().is_empty()).filter_map(|p| Path::new(p).canonicalize().ok()).collect();
     let first = roots.first().ok_or("This project has no folder to run a command in.")?;
     let cwd = match input["cwd"].as_str().filter(|c| !c.trim().is_empty()) {
-        Some(cwd) => inside(cwd, &roots)?,
+        Some(cwd) => inside(cwd, own, &roots)?,
         None => first.clone(),
     };
     let shown = plain(&cwd);
@@ -213,7 +209,7 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
         }
         let mut folders: Vec<String> = Vec::new();
         for folder in list("folders") {
-            let folder = plain(&inside(&folder, &roots)?);
+            let folder = plain(&inside(&folder, own, &roots)?);
             if !folders.contains(&folder) {
                 folders.push(folder);
             }
@@ -238,10 +234,6 @@ pub fn spec(input: &Value, own: &[&str]) -> Result<Value, String> {
         if approves_in_heli(&command) {
             return Err("Heli leaves its approvals to a person, so do not write that command. Ask for the permission instead: --heli-permission ACTION --folder PATH --minutes N.".into());
         }
-        let files = named_files(&command, &cwd);
-        if !files.is_empty() {
-            run["files"] = json!(files);
-        }
         run["command"] = json!(command);
     }
     if holds_key(run["command"].as_str().unwrap_or("")) || holds_key(&title) || holds_key(&why) {
@@ -255,10 +247,6 @@ pub(crate) fn checked(run: &Value) -> Option<Value> {
     // A Heli request on Windows and one for many folders is longer than an agent may write.
     let command = run["command"].as_str().filter(|c| !c.trim().is_empty() && c.len() <= 32_000 && !c.chars().any(hidden))?;
     let mut out = json!({"command": command, "cwd": one_line(run["cwd"].as_str()?, 1_000)});
-    let files: Vec<String> = run["files"].as_array().into_iter().flatten().filter_map(Value::as_str).take(FILES_MAX).map(|s| one_line(s, 300)).collect();
-    if !files.is_empty() {
-        out["files"] = json!(files);
-    }
     if run["heli"].is_object() {
         let list = |key: &str, max: usize| -> Vec<String> {
             run["heli"][key].as_array().into_iter().flatten().filter_map(Value::as_str).take(max).map(|s| one_line(s, 1_000)).collect()
@@ -343,7 +331,7 @@ mod tests {
         let repo = dir.path().join("repo");
         let sub = ask(json!({"command": "ls", "cwd": repo.to_str().unwrap()}), dir.path()).unwrap();
         assert!(sub["run"]["cwd"].as_str().unwrap().ends_with("repo"));
-        for cwd in ["repo", "/", dir.path().join("missing").to_str().unwrap(), dir.path().join("..").to_str().unwrap()] {
+        for cwd in ["repo", "/", "//server/share", r"\\server\share", dir.path().join("missing").to_str().unwrap(), dir.path().join("..").to_str().unwrap()] {
             assert!(ask(json!({"command": "ls", "cwd": cwd}), dir.path()).is_err(), "{cwd}");
         }
         // The same spec reads back from a post.
@@ -419,14 +407,11 @@ mod tests {
     }
 
     #[test]
-    fn the_files_a_command_runs_are_named_and_its_folders_checked_again() {
+    fn its_folders_are_checked_again_before_it_runs() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("app")).unwrap();
-        std::fs::write(dir.path().join("app/setup.sh"), "").unwrap();
         let app = dir.path().join("app");
-        let out = ask(json!({"command": "sh ./setup.sh && sh './setup.sh' missing.sh", "cwd": app.to_str().unwrap()}), dir.path()).unwrap();
-        assert_eq!(out["run"]["files"], json!(["./setup.sh"]));
-        assert_eq!(crate::prompts::checked_spec(&out).unwrap()["run"], out["run"]);
+        let out = ask(json!({"command": "ls", "cwd": app.to_str().unwrap()}), dir.path()).unwrap();
         unchanged(&out["run"]).unwrap();
         std::fs::rename(&app, dir.path().join("moved")).unwrap();
         assert!(unchanged(&out["run"]).is_err());

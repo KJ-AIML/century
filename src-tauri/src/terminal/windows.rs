@@ -159,7 +159,8 @@ fn spawn_shell(
             (wide(powershell()?.as_os_str())?, command, environment)
         }
         // PowerShell takes the command as UTF-16 in base64, so nothing in it is read as an argument.
-        // Whether the last command worked decides: `$LASTEXITCODE` may be an earlier program's.
+        // Whether the last command worked decides: `$LASTEXITCODE` may be an
+        // earlier program's (a cmdlet that fails after a failed program reports that program's code).
         Program::Run { command } => {
             use base64::Engine;
             let script = format!(

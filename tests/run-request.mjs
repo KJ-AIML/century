@@ -9,7 +9,7 @@ import { needsDetail, needsMeta } from "../ui/needs.js";
 import { needsEvents } from "../ui/notify.js";
 import { attentionItems, sessionAttention } from "../ui/portfolio.js";
 import { cleanSpec, isAskReply, openRequests, requestCard, requestFromPost, threadOutcomes, waitingAgents } from "../ui/requests.js";
-import { cleanRun, runDetail, runOpen, runPlace } from "../ui/run-request.js";
+import { cleanRun, runDetail, runFiles, runOpen, runPlace } from "../ui/run-request.js";
 import { terminalMode, exitNote, terminalStatus } from "../ui/terminal-view.js";
 import { startApp } from "./visual/app-page.mjs";
 
@@ -47,6 +47,7 @@ assert.ok(!html.includes(evil), "nothing an agent wrote is markup");
 assert.match(html, /echo &quot;&lt;img src=x onerror=alert\(1\)&gt;&quot; &amp;&amp;\n  gh auth login<\/pre>/);
 assert.match(html, /This Mac · repos\/app/);
 assert.match(html, /Nothing runs until you press the button/);
+assert.match(html, /It runs with your rights/);
 assert.match(html, /Loki · Claude/, "who asks");
 assert.ok(!html.includes("data-term-slot"));
 assert.equal(waitingAgents(s.data).size, 0);
@@ -56,10 +57,12 @@ runOpen.copied.add("p1");
 assert.deepEqual(acts(needsDetail(s, itemOf(s))), ["run-start", "run-copy", "run-done", "run-failed", "run-decline"]);
 runOpen.copied.clear();
 
-// Project files it runs are named, as text.
-s = make([row({ spec: { ...spec, run: { ...spec.run, files: ["./setup.sh", evil] } } })]);
+// What looks like a file is named, by its text only.
+assert.deepEqual(runFiles("sh ./setup.sh && node 'tools/build.mjs' --out=/tmp/x https://a.b/c.sh"), ["./setup.sh", "tools/build.mjs", "/tmp/x"]);
+assert.deepEqual(runFiles("gh auth login --hostname github.com --web"), []);
+s = make([row({ spec: { ...spec, run: { ...spec.run, command: `sh ./setup.sh "./${evil}"` } } })]);
 html = needsDetail(s, itemOf(s));
-assert.match(html, /This runs files from the project[\s\S]*\.\/setup\.sh/);
+assert.match(html, /This may use files[\s\S]*\.\/setup\.sh/);
 assert.ok(!html.includes(evil));
 
 // Running, finished, failed, stopped.

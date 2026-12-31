@@ -911,6 +911,12 @@ fn run_for_me_request(args: &[String], stdin: impl FnOnce() -> Result<String, St
     let full = |path: String| -> Result<String, String> {
         // The folder is checked against the project's own when the request is made.
         let path = std::path::absolute(&path).map_err(|e| format!("{path}: {e}"))?;
+        // `..` by its text only; the store refuses what is left of it.
+        let mut clean = std::path::PathBuf::new();
+        for part in path.components() {
+            if part == std::path::Component::ParentDir { clean.pop(); } else { clean.push(part); }
+        }
+        let path = clean;
         path.to_str().map(str::to_owned).ok_or_else(|| "That folder's name is not readable text.".to_owned())
     };
     let (mut spec, mut actions, mut folders) = (json!({}), Vec::new(), Vec::new());
