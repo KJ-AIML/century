@@ -70,7 +70,7 @@ private fun tuning(model: String, effort: String) = listOfNotNull(model.ifBlank 
             }
             if (takes) {
                 Acts {
-                    Btn(tr("Give work", "สั่งงาน"), Modifier.weight(1f), Look.Primary, "chat", small = true) { sheet = "work" }
+                    Btn(tr("Give work", "สั่งงาน"), Modifier.weight(1.35f), Look.Primary, "chat", small = true) { sheet = "work" }
                     if (off) Btn(tr("Start", "เริ่ม"), Modifier.weight(1f), icon = "play", small = true, busy = act.busy == "start") { act.go("start") { desk.order(w.deviceId, "agent.start", "sessionId" to JsonPrimitive(id)); desk.board(w.deviceId) } }
                     else { Btn(tr("Stop", "หยุด"), Modifier.weight(1f), Look.No, "stop", true, busy = act.busy == "stop") { sheet = "stop" }; Btn(tr("Live", "จอสด"), Modifier.weight(1f), icon = "prompt", small = true) { nav.open(Go.Live(id)) } }
                 }
@@ -85,7 +85,7 @@ private fun tuning(model: String, effort: String) = listOfNotNull(model.ifBlank 
             if (need != null) { Head(tr("Needs you", "รอคุณ")); Panel { Item(needTitle(need), kindOf(need).word, { Sq(kindOf(need).icon, c.warnFg) }, { nav.open(Go.Ask(need.id)) }, wrap = true) } }
             if (work.isNotEmpty()) { Head(tr("Cards", "การ์ด")); Panel { work.take(5).forEach { k -> Item(k.card.title, k.space.space.name + " · " + stageWord(k.card.stage), { Box(Modifier.size(36.dp), Alignment.Center) { Stage(k.card.stage) } }, { nav.open(Go.Card(k.space.space.id, k.card.id)) }) } } }
             if (said.isNotEmpty()) { Head(tr("Said last", "พูดล่าสุด")); Panel { said.forEach { (d, ch, m) -> Item(shownBody(m.body).lineSequence().firstOrNull { it.isNotBlank() }?.replace(Regex("[*`#>]+"), "")?.trim().orEmpty().ifEmpty { tr("A file", "ไฟล์") }, "${d.space.name} #${ch.name} · ${ago(m.createdAt)}", { Sq("chat") }, { nav.open(Go.Channel(d.space.id, ch.id)) }) } } }
-            a?.context?.pct?.let { p -> val left = (100 - p).toInt().coerceIn(0, 100); Head(tr("Context", "บริบท")) { Txt(tr("$left% left", "เหลือ $left%"), Type.small, if (left < 15) c.dangerFg else c.fgSoft) }; Bar(p.toFloat() / 100, if (left < 15) c.dangerFg else c.infoFg) }
+            a?.context?.pct?.let { p -> val left = (100 - p).toInt().coerceIn(0, 100); Head(tr("Context", "บริบท")) { Txt(tr("$left% left", "เหลือ $left%"), Type.small, if (left < 15) c.dangerFg else c.fgSoft) }; Bar(left / 100f, if (left < 15) c.dangerFg else c.infoFg) }
             if (takes && a != null) {
                 Head(tr("Settings", "ตั้งค่า"))
                 Panel {
