@@ -12,6 +12,7 @@ mod night;
 mod oncall_wake;
 mod prompt_watch;
 mod review;
+mod run_requests;
 mod stop_line;
 pub(crate) mod worktree;
 
@@ -245,6 +246,11 @@ impl Controller {
             }
             "terminal.open" => {
                 let size = crate::terminal::Dimensions::parse(&p)?;
+                // A command an agent asked for: only `run.start` starts it, never opening its tab.
+                if let Some(key) = p["taskId"].as_str().filter(|k| k.starts_with("run:")) {
+                    let id = self.terminals.id_of(key).ok_or("This command is not running.")?;
+                    return Ok(json!({"taskId": key, "terminalId": id}));
+                }
                 if let Some(session_id) = p["taskId"].as_str().and_then(|s| s.strip_prefix("session:")) {
                     return self.open_in_app(session_id, Some(size));
                 }
@@ -345,6 +351,7 @@ impl Controller {
                         }
                     }
                 }
+                self.add_run_states(&mut data);
                 data["terminalTasks"] = json!(active_terms);
                 data["terminalSignals"] = json!(signals);
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
@@ -600,6 +607,8 @@ impl Controller {
             // Agent requests (crate::prompts): answer one of this device's, or another device's
             // through its channel (`prompt.relay`).
             "prompt.answer" => return self.answer_prompt(&p),
+            "run.start" => return self.run_start(&p),
+            "run.stop" => return self.run_stop(&p),
             "prompt.relay" => self.store.apply(op, pick(&p, &["taskId", "messageId", "choice", "text", "answers", "selected", "other"]))?,
             "task.handoff" => self.handoff(&p)?,
             // Turn-taking in channels (store/turns.rs).
@@ -1335,7 +1344,14 @@ impl Controller {
     /// agents' requests. A screen request is typed into the terminal and a Codex approval sent
     /// at once; a Claude hook picks its answer up within a second.
     fn answer_prompt(&self, p: &Value) -> Reply {
-        let row = self.store.apply("prompt.answer", pick(p, &["id", "choice", "text", "answers", "selected", "other"]))?;
+        let mut given = pick(p, &["id", "choice", "text", "answers", "selected", "other"]);
+        if let Some(run) = self.run_state(&p["id"]) {
+            given["run"] = run;
+        }
+        let row = self.store.apply("prompt.answer", given)?;
+        if row["source"] == "run" {
+            self.run_answered(&row);
+        }
         if row["source"] == "codex" {
             let allow = row["answer"]["choice"] == "allow";
             let request = self.store.apply("request.get", json!({"id": row["ref"]}))?;

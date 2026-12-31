@@ -232,7 +232,7 @@ pub(super) fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>>
         let rows = stmt.query_map([], |r| {
             let source: String = r.get(3)?;
             let wait_kind = match source.as_str() {
-                "ask" => "question",
+                "ask" | "run" => "question",
                 "setup" => "setup",
                 _ => "approval",
             };

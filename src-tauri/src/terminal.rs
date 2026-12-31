@@ -53,6 +53,9 @@ impl Dimensions {
 /// What an embedded terminal runs: a card's shell, or a session's agent CLI.
 pub(super) enum Program {
     Shell { task: String },
+    /// A command an agent asked the owner to run (controller/run_requests.rs), in the owner's own
+    /// shell and with no agent's identity. The terminal shows the command first.
+    Run { command: String },
     /// `app` and `args` are null-terminated wide strings from `native_console::launch`.
     /// `env`: a session profile's extra variables (paths only, crate::agent_launch).
     #[cfg(windows)]
@@ -289,6 +292,10 @@ struct Output {
     /// ConPTY answers them).
     respond: bool,
     scanner: reply::Scanner,
+    /// The program's exit code, once it ended by itself, and whether the owner stopped it.
+    exit: Option<i32>,
+    stopped: bool,
+    ended_at: Option<Instant>,
     /// The last `terminal.read`: the window shows this terminal (reply.rs `VIEWER_WINDOW`).
     last_read_at: Option<Instant>,
 }
@@ -392,6 +399,7 @@ struct CardTerminal {
     task: String,
     output: Arc<Mutex<Output>>,
     shell: Shell,
+    started: Instant,
 }
 
 #[derive(Default)]
@@ -465,9 +473,37 @@ impl Terminals {
     }
 
     /// Another terminal of Century's own, under its own key (`colab:<name>`).
-    #[cfg(unix)]
     pub(super) fn open_keyed(&self, key: &str, cwd: &Path, db: &Path, size: Dimensions, program: Program) -> Result<String, String> {
         self.launch(key, cwd, db, size, &program)
+    }
+
+    /// The terminal open under a key, running or ended.
+    pub(super) fn id_of(&self, key: &str) -> Option<String> {
+        self.0.lock().unwrap().by_id.iter().find(|(_, card)| card.task == key).map(|(id, _)| id.clone())
+    }
+
+    /// How a command is doing: `{state: running|finished, exit, stopped, seconds}`.
+    pub(super) fn run_state(&self, key: &str) -> Option<Value> {
+        let card = self.0.lock().unwrap().by_id.values().find(|card| card.task == key)?.clone();
+        let out = card.output.lock().unwrap();
+        let ended = out.ended_at.unwrap_or_else(Instant::now);
+        Some(json!({"state": if out.eof { "finished" } else { "running" }, "exit": if out.stopped { None } else { out.exit },
+            "stopped": out.stopped, "seconds": ended.saturating_duration_since(card.started).as_secs()}))
+    }
+
+    /// Ends the program but keeps what its terminal shows.
+    pub(super) fn stop_key(&self, key: &str) {
+        let card = self.0.lock().unwrap().by_id.values().find(|card| card.task == key).cloned();
+        if let Some(card) = card {
+            {
+                let mut out = card.output.lock().unwrap();
+                if out.eof {
+                    return;
+                }
+                out.stopped = true;
+            }
+            card.shell.close();
+        }
     }
 
     /// The key (`session:<id>`, a task id, `ws:<id>`) of an open terminal.
@@ -586,6 +622,9 @@ impl Terminals {
         };
         let mut fresh = Output::default();
         fresh.screen = screen::Screen::new(size.cols.max(1) as usize, size.rows.max(1) as usize);
+        if let Program::Run { command } = program {
+            fresh.append(format!("$ {}\r\n", command.replace('\n', "\r\n  ")).as_bytes());
+        }
         fresh.respond = cfg!(unix);
         let output = Arc::new(Mutex::new(fresh));
         let shell = Shell::start(cwd, db, program, size, output.clone())?;
@@ -594,6 +633,7 @@ impl Terminals {
             task: task.to_owned(),
             output,
             shell,
+            started: Instant::now(),
         });
         let previous = previous_id.and_then(|id| registry.by_id.remove(&id));
         registry.by_id.insert(id.clone(), card);

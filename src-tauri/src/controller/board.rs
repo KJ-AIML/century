@@ -196,7 +196,7 @@ fn skill_text(db: &Path, exe: &Path, workspace: &Value) -> String {
     let exe_lit = shell_literal(&exe.to_string_lossy());
     let ws_lit = shell_literal(ws_id);
     let choose = choose_section(cfg!(windows));
-    let suggest = cards_section(cfg!(windows), ws_id) + &suggest_section(cfg!(windows)) + &remember_section(cfg!(windows));
+    let suggest = cards_section(cfg!(windows), ws_id) + &run_section(cfg!(windows)) + &suggest_section(cfg!(windows)) + &remember_section(cfg!(windows));
     let content = if cfg!(windows) {
         format!(
             "---\n\
@@ -375,6 +375,25 @@ fn cards_section(windows: bool, workspace: &str) -> String {
          {cmd} profile\n\
          {cmd} handoff\n\
          ```\n"
+    )
+}
+
+/// When an agent hands a command to the owner (crate::run_request).
+pub(crate) const RUN_RULE: &str = "When only the owner can run a command (a sign-in, a password, an installer, an approval your tools leave to a person), ask with `century-board run-for-me`; never paste it in chat for them to copy. Run everything else yourself.";
+
+fn run_section(windows: bool) -> String {
+    let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
+    format!(
+        "\n### Ask the Owner to Run a Command\n{RUN_RULE} The owner reads the whole command in Needs you, runs it with one click in a terminal they can type in, and presses Done.\n\n\
+         ```{fence}\n\
+         {cmd} run-for-me TASK_ID --title 'Sign in to GitHub' --why 'I need access to push the CI file; only you can sign in.' --command 'gh auth login --web'\n\n\
+         # A permission Heli refused you: name the action as Heli prints it and the repository's folder\n\
+         {cmd} run-for-me TASK_ID --title 'Push for 24 hours' --why 'Two repositories need the CI file.' --heli-permission git.push --folder repos/app --minutes 1440\n\
+         ```\n\n\
+         - It runs on this computer, in your own folder or `--cwd FOLDER` inside the project. {max} characters at most; put longer work in a script. `--stdin` reads the command from a pipe.\n\
+         - It is posted in the conversation, so never put a key or password in it.\n\
+         - The outcome (done, failed or declined, with the exit code and a note) arrives in your inbox with the same as JSON in a ```century-run block. The terminal's text does not. Go on with other work meanwhile.\n",
+        max = crate::run_request::COMMAND_MAX
     )
 }
 
@@ -1041,7 +1060,7 @@ mod tests {
         assert!(agents_md.contains("When you produce files for the owner, attach them with `--file` (and also mention the path)"));
         // Every command an agent works with is in the skill.
         for cmd in ["tasks", "card-add", "move", "join", "leave", "joined", "members", "thread", "steps", "step-add", "step-done", "files", "inbox", "wait",
-            "read", "search", "handoff", "profile", "post", "reply", "ask", "cards-propose", "remember", "issues", "issue-claim", "issue-move", "issue-close",
+            "read", "search", "handoff", "profile", "post", "reply", "ask", "run-for-me", "cards-propose", "remember", "issues", "issue-claim", "issue-move", "issue-close",
             "cards", "card-claim", "card-move", "card-show", "card-note", "computer", "task-archive", "task-delete"] {
             assert!(agents_md.contains(&format!("\"$CENTURY_BOARD\" {cmd}")) || agents_md.contains(&format!("& $centuryBoard {cmd}")), "skill shows {cmd}");
         }

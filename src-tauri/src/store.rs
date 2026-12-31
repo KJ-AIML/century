@@ -695,6 +695,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             WHEN instr(body,char(10)||'century-turn: {')>0 THEN substr(body,1,instr(body,char(10)||'century-turn: {')-1)
             WHEN instr(body,char(10)||'```century-answers'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-answers'||char(10))-1)
             WHEN instr(body,char(10)||'```century-setup'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-setup'||char(10))-1)
+            WHEN instr(body,char(10)||'```century-run'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-run'||char(10))-1)
             WHEN instr(body,char(10)||'```century-cards'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-cards'||char(10))-1)
             ELSE body END,1,360) AS body,created_at AS createdAt,
             coalesce(attachments,'[]') AS attachments FROM messages";
