@@ -777,7 +777,7 @@ export function searchRows(s, q = "") {
   const sampleItems = sample ? attentionItems(s.data,true) : {owner:[],external:[]};
   const attention = sessionAttention([...scoped.owner,...sampleItems.owner]);
   const needs = [...scoped.owner,...sampleItems.owner,...scoped.external,...sampleItems.external].filter(item=>
-    matches(item.row.label,item.project.name,item.task?.title,item.session.name,item.row.target)).slice(0,8);
+    matches(item.row.label,item.project.name,item.task?.title,item.session?.name,item.row.target)).slice(0,8);
   function resultName(name,project) {
     return '<span>'+esc(name)+'<small class="search-project-name"> · '+esc(project.name)+(project.sample ? T(' · Sample', ' · ตัวอย่าง') : '')+'</small></span>';
   }

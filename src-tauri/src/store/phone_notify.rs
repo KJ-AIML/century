@@ -261,7 +261,9 @@ pub(super) fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>>
              WHERE sc.state IN ('full','limit')
                AND w.sample = 0
                AND s.id NOT IN (SELECT session_id FROM deleted_sessions) AND s.id NOT IN ({QUIET})
+               AND NOT (sc.state = 'limit' AND s.id IN ({paused}))
              ORDER BY sc.state_at ASC, sc.session_id ASC",
+            paused = super::paused::HELD,
         ))?;
         let rows = stmt.query_map([], |r| {
             let sid: String = r.get(0)?;
@@ -272,6 +274,25 @@ pub(super) fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>>
                 card: r.get(2)?,
                 wait_kind: if r.get::<_, String>(4)? == "limit" { "limit" } else { "context_full" }.into(),
                 created_at: state_at,
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+
+    // 5. A plan that ran out or is back: once for all its agents (paused.rs).
+    {
+        let mut stmt = db.prepare("SELECT account, provider, since, back_at FROM plans_out WHERE seen = 0 ORDER BY since")?;
+        let rows = stmt.query_map([], |r| {
+            let (account, since, back): (String, i64, i64) = (r.get(0)?, r.get(2)?, r.get(3)?);
+            let at = if back > 0 { back } else { since };
+            Ok(WaitingItem {
+                item_key: format!("plan:{account}:{at}"),
+                agent: r.get(1)?,
+                card: None,
+                wait_kind: if back > 0 { "plan_back" } else { "plan_out" }.into(),
+                created_at: at,
             })
         })?;
         for row in rows {

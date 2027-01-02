@@ -54,6 +54,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let id = required(p, "sessionId", 160)?;
             by_id(db, SESSIONS, id)?;
             let (meter, source) = if p["payload"].is_object() {
+                super::claude_usage::note(db, &p["payload"])?;
                 (care::from_statusline(&p["payload"]), "statusline")
             } else {
                 let source = optional(p, "source", 24)?.unwrap_or("screen");

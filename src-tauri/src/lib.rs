@@ -194,6 +194,10 @@ fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Valu
     if op == "desktop.stopLineSet" || op == "desktop.stopLinePass" {
         return core.stop_line(op, &payload);
     }
+    // Agents that wait for the owner (controller/paused.rs): only the owner's window starts them.
+    if op == "desktop.pausedStart" || op == "desktop.pausedSeen" || op == "desktop.projectHere" {
+        return core.paused_op(op, &payload);
+    }
     // The night shift and routines (controller/night.rs): only the owner's window plans work.
     if op == "desktop.nightShift" || op == "desktop.nightCard" || op == "desktop.nightGo"
         || op == "desktop.routineSave" || op == "desktop.routineEnable" || op == "desktop.routineDelete" || op == "desktop.routineRun"

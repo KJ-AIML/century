@@ -13,7 +13,8 @@ export function autostartNotice(report, th = false, shown = "") {
   if (!report || report.state !== "done" || !report.id || report.id === shown) return null;
   const restarted = Array.isArray(report.restarted) ? report.restarted : [];
   const failed = Array.isArray(report.failed) ? report.failed : [];
-  if (!restarted.length && !failed.length) return null;
+  const waiting = Number(report.waiting) || 0;
+  if (!restarted.length && !failed.length && !waiting) return null;
   const parts = [];
   if (restarted.length) parts.push(th ? `เริ่ม ${names(restarted)} ใหม่แล้ว` : `Restarted ${names(restarted)}`);
   if (failed.length) {
@@ -21,5 +22,6 @@ export function autostartNotice(report, th = false, shown = "") {
       ? `เริ่ม ${names(failed)} ใหม่ไม่ได้ ดูเหตุผลที่หน้าเซสชัน`
       : `Could not restart ${names(failed)}: see why on its session`);
   }
+  if (waiting) parts.push(th ? `อีก ${waiting} ตัวใน Space อื่นพักไว้` : `${waiting} in other projects ${waiting === 1 ? "waits" : "wait"} until you start ${waiting === 1 ? "it" : "them"}`);
   return { key: report.id, text: parts.join(" · ") + (th ? "" : "."), error: failed.length > 0 };
 }

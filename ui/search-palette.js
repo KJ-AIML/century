@@ -193,13 +193,13 @@ function requestRows(s, q) {
   const scoped = attentionItems(s.data, false);
   const extra = sample ? attentionItems(s.data, true) : { owner: [], external: [] };
   return [...scoped.owner, ...extra.owner, ...scoped.external, ...extra.external]
-    .map((item) => ({ item, score: fuzzy(q, [item.row.label, item.task?.title, item.session.name].filter(Boolean).join(" ")) }))
+    .map((item) => ({ item, score: fuzzy(q, [item.row.label, item.task?.title, item.session?.name].filter(Boolean).join(" ")) }))
     .filter((x) => x.score !== null)
     .sort((a, b) => b.score - a.score)
     .map(({ item }) => ({
       group: "request", key: "request:" + item.row.id, title: item.row.label, sub: item.project.name + (item.task ? " · " + item.task.title : ""),
       glyph: item.kind === "approval" ? "prompt" : item.kind === "terminal" ? "terminal" : "ask",
-      data: { act: item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : item.kind === "input" ? "input" : "session", id: item.row.id },
+      data: { act: item.kind === "plan" ? "needs-you" : item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : item.kind === "input" ? "input" : "session", id: item.row.id },
     }));
 }
 

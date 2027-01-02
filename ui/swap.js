@@ -5,6 +5,7 @@
 //
 // Plan limits come from the quota reading the app already keeps (quotas.live): this computer's own
 // account of each CLI. An agent with its own API key is billed elsewhere, so no limit is claimed for it.
+import { groupLow, pausedCard, pausedOf } from "./paused.js";
 import { ago, btn, esc, icon, projectStages, roomDeviceLabel, sessionSignal, workOf } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { T, chatTh } from "./chat-th.js";
@@ -119,26 +120,27 @@ const waiting = (id, now) => (waits ??= readWaits())[id] > now;
 /** Queue items: agents that are stopping, held at the stop line, or can have their work back. */
 export function swapItems(data, projectMap, taskMap, now = Date.now()) {
   const out = [];
-  const push = (kind, session, label, createdAt) => {
+  const push = (kind, session, label, createdAt, low = false) => {
     const project = projectMap.get(session.workspaceId);
     if (!project || project.sample) return;
     const task = session.taskId ? taskMap.get(session.taskId) : null;
-    out.push({ kind, row: { id: session.id, label, createdAt, status: "pending", target: "you" }, project, session, task: task?.workspaceId === project.id ? task : null });
+    out.push({ kind, row: { id: session.id, label, createdAt, status: "pending", target: "you" }, project, session, task: task?.workspaceId === project.id ? task : null, low });
   };
   const byId = new Map((data.sessions || []).map((x) => [x.id, x]));
   for (const session of data.sessions || []) {
     if (!swappable(data, session) || waiting(session.id, now)) continue;
+    if (pausedOf(data, session.id)?.account) continue; // One notice for its plan (paused.js).
     const reason = swapReason(data, session, now);
     const held = heldOf(data, session.id);
     if (held && reason !== "limit") {
       const [en, th] = held.why.night ? ["what its night shift may use", "ที่กะกลางคืนให้ใช้ได้แล้ว"] : ["your stop line", "เส้นหยุดที่ตั้งไว้"];
       push("held", session, held.what === "start" ? T(`${session.name} was not started: it is at ${en}`, `ยังไม่เปิด ${session.name} เพราะถึง${th}`)
-        : T(`${session.name} was not woken: it is at ${en}`, `ยังไม่ปลุก ${session.name} เพราะถึง${th}`), held.since);
+        : T(`${session.name} was not woken: it is at ${en}`, `ยังไม่ปลุก ${session.name} เพราะถึง${th}`), held.since, !held.why.night && held.why.usd === undefined);
       continue;
     }
     // A full context keeps its own item (Restart with summary), which offers the swap too.
     if (reason === "limit") push("swap", session, T(`${session.name} used up its limit`, `${session.name} ใช้โควตาหมดแล้ว`), Number(session.context.stateAt) || now);
-    if (reason === "low") push("swap", session, T(`${session.name} is almost out of quota, work not finished`, `${session.name} ใกล้หมดโควตา งานยังไม่เสร็จ`), lowSince(session.id, now));
+    if (reason === "low") push("swap", session, T(`${session.name} is almost out of quota, work not finished`, `${session.name} ใกล้หมดโควตา งานยังไม่เสร็จ`), lowSince(session.id, now), true);
   }
   for (const swap of data.swaps || []) {
     const from = byId.get(swap.fromId), to = byId.get(swap.toId);
@@ -147,7 +149,7 @@ export function swapItems(data, projectMap, taskMap, now = Date.now()) {
     if (!from || !to || !limit || limit.left < ENOUGH || now - swap.createdAt < 10 * 60000 || waiting(from.id, now)) continue;
     push("back", from, T(`${from.name} can work again`, `${from.name} กลับมาทำงานได้แล้ว`), swap.createdAt);
   }
-  return out;
+  return groupLow(out, (session) => heldOf(data, session.id)?.why || limitOf(session, now));
 }
 const stuck = new Set(); // swaps where a Space card could not move back
 const firstLow = new Map();
@@ -229,6 +231,8 @@ export function swapDetail(s, item) {
 
 /** The session page: on hold with Give it back, or the limit it hit. */
 export function swapCard(s, session) {
+  const paused = !session.roomPeer && pausedCard(s.data, session);
+  if (paused) return paused;
   const swap = swapOf(s.data, session.id);
   if (swap) {
     const to = s.data.sessions.find((x) => x.id === swap.toId);
@@ -274,7 +278,7 @@ export function installSwap(app) {
       .then(repaint);
   };
   document.addEventListener("century-quotas", (e) => { if (noteQuotas(e.detail)) repaint(); });
-  const setWait = (id, until) => {
+  const setWait = app.setWait = (id, until) => {
     waits = Object.fromEntries(Object.entries({ ...(waits || readWaits()), [id]: until }).filter(([, at]) => at > Date.now()));
     try { localStorage.setItem(WAIT, JSON.stringify(waits)); } catch { /* until Century closes */ }
   };

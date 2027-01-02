@@ -13,6 +13,7 @@
 //!    quiet (oncall_wake.rs).
 use super::oncall_wake::{self, Wake};
 use super::{field, Changed};
+use crate::context_care as care;
 use crate::runtime::Runtime;
 use crate::store::Store;
 use crate::terminal::{menu, ScreenView, Terminals};
@@ -38,6 +39,8 @@ pub(super) struct PromptDesk {
     misses: Mutex<HashMap<String, u8>>,
     seen: Mutex<String>,
     wake: Mutex<Wake>,
+    /// When "Stop and wait" was pressed for an agent at its limit.
+    limits: Mutex<HashMap<String, std::time::Instant>>,
     /// The quiet terminals last written to the store (`session.idle`), and ticks since the
     /// last on-call check.
     quiet: Mutex<(Vec<String>, u8)>,
@@ -56,6 +59,7 @@ impl PromptDesk {
             misses: Mutex::default(),
             seen: Mutex::default(),
             wake: Mutex::default(),
+            limits: Mutex::default(),
             quiet: Mutex::default(),
             stop: AtomicBool::new(false),
             thread: Mutex::new(None),
@@ -176,11 +180,36 @@ impl PromptDesk {
         if session["provider"] == "Claude" && self.recent_claude(session_id) {
             return Ok(false);
         }
+        if let Some(keys) = limit_keys(view) {
+            if self.stop_at_limit(view, session_id, &session, &keys) {
+                return Ok(true);
+            }
+        }
         self.store.apply(
             "prompt.open",
             json!({"sessionId": session_id, "runId": field(&session, "runId")?, "source": "pty", "ref": reference, "spec": spec}),
         )?;
         Ok(true)
+    }
+
+    /// Claude asks what to do about a used-up plan. Every agent on the account would put that to the owner,
+    /// and there is one notice for all of them (store/paused.rs): this one is told to stop and wait.
+    fn stop_at_limit(&self, view: &ScreenView, id: &str, session: &Value, keys: &str) -> bool {
+        // Pressed a moment ago and still here: the owner's to answer.
+        let mut pressed = self.limits.lock().unwrap();
+        if pressed.get(id).is_some_and(|at| at.elapsed() < Duration::from_secs(30)) {
+            return false;
+        }
+        let why = care::limit_reached(&view.lines.join("\n")).unwrap_or_default();
+        if self.store.apply("paused.out", json!({"sessionId": id, "why": why})).ok() != Some(json!(true)) || self.terminals.send_keys(&view.key, keys).is_err() {
+            return false;
+        }
+        pressed.insert(id.to_owned(), std::time::Instant::now());
+        drop(pressed);
+        let _ = self.store.apply("context.state", json!({"sessionId": id, "state": "limit", "reason": why}));
+        let body = format!("Stopped because its plan limit is used up: {why}. Century answered \"Stop and wait\" for it.");
+        let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system", "body": body}));
+        true
     }
 
     /// Every third tick: record the quiet terminals (status) and wake idle agents with unread
@@ -233,6 +262,10 @@ impl PromptDesk {
                 listening: row["listening"] == true && !ended.iter().any(|e| e == session),
             };
             // Past the stop line, another agent's post waits for the owner's word (store/stop_line.rs).
+            // A paused agent's pause ends first, also for a person's post (store/paused.rs).
+            if self.store.apply("paused.holds", json!({"sessionId": session})).is_ok_and(|held| held == true) {
+                continue;
+            }
             if row["byPerson"] != 1
                 && self.wake.lock().unwrap().due(&p, &screen, now_ms, now)
                 && self.store.apply("stopline.check", json!({"sessionId": session, "what": "wake"})).is_ok_and(|held| held == true)
@@ -247,17 +280,7 @@ impl PromptDesk {
             let terminals = self.terminals.clone();
             let before = view.lines.clone();
             thread::spawn(move || {
-                let typed = terminals.send_keys(&key, oncall_wake::NUDGE).and_then(|()| {
-                    thread::sleep(oncall_wake::ENTER_AFTER);
-                    let typed = std::time::Instant::now();
-                    while !terminals.screens().iter().any(|v| v.key == key && oncall_wake::line_shown(&before, &v.lines)) {
-                        if typed.elapsed() >= oncall_wake::SHOWN_WITHIN {
-                            return Err("its input box did not take the line, so Enter was not pressed.".into());
-                        }
-                        thread::sleep(std::time::Duration::from_millis(100));
-                    }
-                    terminals.send_keys(&key, "\r")
-                });
+                let typed = oncall_wake::type_line(&terminals, &key, &before, oncall_wake::NUDGE);
                 if let Err(why) = typed {
                     eprintln!("On-call wake {key}: {why}");
                 }
@@ -342,6 +365,14 @@ impl Drop for PromptDesk {
     }
 }
 
+/// The keys for "Stop and wait for limit to reset", when that is what the screen asks.
+fn limit_keys(view: &ScreenView) -> Option<String> {
+    let menu = menu::parse(&view.lines)?;
+    let at = menu.options.iter().position(|o| o.label.to_lowercase().starts_with("stop and wait for limit"))?;
+    care::limit_reached(&view.lines.join("\n"))?;
+    menu.keys(at)
+}
+
 /// A screen menu as a request: one option per menu line (ids are their positions). A first-run
 /// trust prompt says so (`trust`, `cli`, the trusting option marked) so the window shows
 /// "Codex asks to trust this folder" with a Trust this folder button; the owner's click types
@@ -389,4 +420,23 @@ fn text_spec(hint: &str, lines: &[String]) -> Value {
     let shown: Vec<&str> = lines.iter().map(|l| l.trim_end()).filter(|l| !l.trim().is_empty()).collect();
     let tail = shown[shown.len().saturating_sub(12)..].join("\n");
     json!({"kind": "text", "title": hint, "detail": crate::prompts::redact(&tail), "options": [], "text": true})
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    fn view(screen: &str) -> ScreenView {
+        ScreenView { key: "session:x".into(), lines: screen.lines().map(str::to_owned).collect(), idle: None, hint: None }
+    }
+
+    #[test]
+    fn claudes_question_about_a_used_up_plan_is_answered_with_stop_and_wait() {
+        // Claude Code 2.1.358, 2 Jan 2027.
+        let menu = "  branch to git when your turn ends.\n  \u{23bf}  You've hit your weekly limit \u{b7} resets Jan 4 at 9pm (Asia/Bangkok)\n     /usage-credits to request more usage from your admin.\n\n\u{2594}\u{2594}\u{2594}\u{2594}\u{2594}\u{2594}\u{2594}\u{2594}\n  What do you want to do?\n\n  \u{276f} 1. Stop and wait for limit to reset\n    2. Wait here, then continue automatically at Jan 4 at 9pm\n    3. Ask your admin for more usage\n\n  Enter to confirm \u{b7} Esc to cancel";
+        let keys = limit_keys(&view(menu)).expect("its keys");
+        assert_eq!(Some(keys), menu::parse(&view(menu).lines).unwrap().keys(0));
+        assert_eq!(limit_keys(&view(&menu.replace("You've hit your weekly limit", "Your plan"))), None, "only with the limit itself on screen");
+        assert_eq!(limit_keys(&view("  Do you want to proceed?\n  \u{276f} 1. Yes\n    2. No")), None);
+    }
 }

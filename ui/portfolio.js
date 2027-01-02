@@ -7,6 +7,7 @@ import { runWords } from "./run-request.js";
 import { contextItems } from "./context-care.js";
 import { failureItems } from "./failures.js";
 import { swapItems } from "./swap.js";
+import { planItems } from "./paused.js";
 import { agentFace } from "./faces.js";
 import { awayCard } from "./away.js";
 
@@ -60,7 +61,7 @@ export function attentionItems(data, sample = false) {
   const full = contextItems(data, projectMap, taskMap);
   for (const item of full) { owner.push(item); prompted.add(item.session.id); }
   // Agents that failed, are running out of their plan, or can have their work back.
-  owner.push(...failureItems(data, projectMap, taskMap), ...swapItems(data, projectMap, taskMap));
+  owner.push(...failureItems(data, projectMap, taskMap), ...swapItems(data, projectMap, taskMap), ...(sample ? [] : planItems(data, projectMap)));
   for (const session of data.sessions || []) {
     if (!session.terminalAttention || prompted.has(session.id)) continue;
     const project = projectMap.get(session.workspaceId);
@@ -92,7 +93,7 @@ export function sessionAttention(items) {
     const {session,row} = item;
     if (row.runId && row.runId !== session.runId) continue;
     if (goesOn(item.request)) continue; // The agent goes on working.
-    if (["failed", "swap", "held", "back"].includes(item.kind)) continue; // Its own status says it.
+    if (["failed", "swap", "held", "back", "plan"].includes(item.kind)) continue; // Its own status says it.
     if (!bySession.has(session.id)) bySession.set(session.id,item);
   }
   return bySession;

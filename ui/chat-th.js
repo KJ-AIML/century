@@ -73,7 +73,7 @@ const DICT = {
   // composer
   "Attach images or files": "แนบรูปหรือไฟล์", "Attachments": "ไฟล์แนบ", "Attachments in this conversation": "ไฟล์แนบในบทสนทนานี้", "Everyone": "ทุกคน", "Session & model": "เซสชันและโมเดล", "Usage details": "รายละเอียดการใช้งาน", "Post": "โพสต์",
   "Post reply": "โพสต์คำตอบ", "Write a reply…": "เขียนคำตอบ…", "Cancel reply": "ยกเลิกการตอบ", "Message kind": "ประเภทข้อความ",
-  "Addressed to": "ส่งถึง", "Board post": "โพสต์บนบอร์ด", "Agent turn": "ให้เอเจนต์ทำงาน", "to post": "เพื่อโพสต์",
+  "Addressed to": "ส่งถึง", "Board post": "โพสต์บนบอร์ด", "Agent turn": "ให้เอเจนต์ทำงาน", "to post": "เพื่อโพสต์", "new line": "ขึ้นบรรทัดใหม่",
   "Attach a file or insert a reference": "แนบไฟล์หรือใส่การอ้างอิง",
   // message kinds and statuses
   "Reply": "ตอบ", "Note": "โน้ต", "Question": "คำถาม", "Reference": "อ้างอิง", "Decision": "การตัดสินใจ", "Result": "ผลลัพธ์", "Handoff": "ส่งต่องาน",

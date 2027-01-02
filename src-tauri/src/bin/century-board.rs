@@ -674,6 +674,12 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
             Err(err) => break Err(err),
         };
         let remaining = timeout.saturating_sub(started.elapsed());
+        // Paused (its plan is used up, or the owner has not started it yet): ending the wait would begin
+        // a turn. Century ends the pause when a person writes to it.
+        if wait && !orphaned() && store.apply("paused.holds", json!({"sessionId": request["sessionId"]})).is_ok_and(|held| held == true) {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        }
         if !wait || remaining.is_zero() || orphaned() || rows.as_array().is_some_and(|r| !r.is_empty()) {
             // W3: Space channel edits and deletes this device has seen.
             break store.team("space-message-overlay", &json!({"rows": rows}));

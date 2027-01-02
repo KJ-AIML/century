@@ -52,6 +52,7 @@ import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { installFailures } from "./failures.js";
 import { installSwap } from "./swap.js";
+import { installPaused } from "./paused.js";
 import { installFileHistory } from "./file-history.js";
 import { installMemory, memoryPage } from "./memory.js";
 import { installNight, nightPage } from "./night.js";
@@ -271,7 +272,18 @@ let unlisten,
   lastSnapshot = "",
   dueMinute = -1;
 
+/** Century starts only the agents of the project used last when it opens (store/paused.rs). */
+let projectHere = "";
+function noteProject() {
+  const space = state.activeSpaceId && (state.data?.localSpaces?.spaces || []).find((x) => x.spaceId === state.activeSpaceId);
+  const id = space?.workspaceId || state.workspaceId;
+  if (!id || id === projectHere || !state.data?.workspaces?.some((w) => w.id === id && !w.sample)) return;
+  projectHere = id;
+  invoke("desktop.projectHere", { workspaceId: id }).catch(() => {});
+}
+
 function saveView() {
+  noteProject();
   try {
     localStorage.setItem(
       "century-desk-view",
@@ -883,6 +895,7 @@ async function refresh({ gated = false } = {}) {
       }
       syncTerminalSignals(state.data.terminalSignals || {});
       // Auto-resume on launch: one notice for the agents Century started again (or could not).
+      noteProject();
       const resumed = autostartNotice(state.data.autostart, state.settings?.language === "th", shownAutostart);
       if (resumed) {
         shownAutostart = resumed.key;
@@ -3981,7 +3994,9 @@ async function typeInProject(workspaceId, command) {
   await openTaskTerminal({ taskId, title: project.name + " · Terminal", workspaceName: project.name, invoke, onError: showError });
   typeInTerminal(taskId, command);
 }
-installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
+const swapApp = { state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() };
+installSwap(swapApp);
+installPaused(swapApp);
 installFileHistory({ state, invoke, detailError, announce: (text, error) => announce(text, error), paint: () => paint(), confirm: confirmDialog, reload: (id) => loadSpaceDetail(id, { keepChannel: true }) });
 installMemory({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal() },
   thread: () => state.thread, openPage: (id) => {
@@ -4244,10 +4259,12 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
+  // Enter sends from a message box and Shift+Enter starts a new line; other text boxes need ⌘/Ctrl.
+  // An Enter that confirms a word being composed (an IME) is not a send.
   if (
-    (e.ctrlKey || e.metaKey) &&
     e.key === "Enter" &&
     e.target.tagName === "TEXTAREA" &&
+    (e.ctrlKey || e.metaKey || (e.target.matches("#message, .hm-compose textarea") && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229)) &&
     !e.target.readOnly
   ) {
     const f = e.target.form,

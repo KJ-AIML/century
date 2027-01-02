@@ -147,6 +147,58 @@ pub fn limit_reached(text: &str) -> Option<String> {
         .map(|line| line.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | ')')).chars().take(160).collect())
 }
 
+/// The limit of one model ("your Opus limit"): the account still has quota for the others.
+pub fn one_model(why: &str) -> bool {
+    static P: OnceLock<Regex> = OnceLock::new();
+    P.get_or_init(|| Regex::new(r"(?i)\b(?:opus|sonnet|fable|haiku)\b").unwrap()).is_match(why)
+}
+
+/// When a limit line says the plan resets, in ms: "resets Jan 4 at 9pm (Asia/Bangkok)", "resets 2pm",
+/// "try again at 3:05 PM", "try again in 2 days 3 hours". The CLIs write this computer's own time, which
+/// is `offset` ms ahead of UTC. A time without a date is the next one; a date can be over.
+pub fn reset_at(why: &str, now: i64, offset: i64) -> Option<i64> {
+    static P: OnceLock<(Regex, Regex, Regex)> = OnceLock::new();
+    let (at, within, part) = P.get_or_init(|| {
+        (
+            Regex::new(r"(?i)\b(?:resets?|try again)\s+(?:at\s+|on\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:(\d{4}),?\s+)?(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?\b").unwrap(),
+            Regex::new(r"(?i)\b(?:resets?|try again)\s+in\s+((?:\d+\s*[a-z]+[\s,]*(?:and\s+)?)+)").unwrap(),
+            Regex::new(r"(?i)(\d+)\s*(d|h|m)[a-z]*").unwrap(),
+        )
+    });
+    if let Some(found) = within.captures(why) {
+        let ms: i64 = part.captures_iter(&found[1]).filter_map(|p| Some(p[1].parse::<i64>().ok()?.checked_mul(match &p[2].to_lowercase()[..] { "d" => 86_400_000, "h" => 3_600_000, _ => 60_000 })?)).sum();
+        return (ms > 0).then_some(now + ms);
+    }
+    let found = at.captures(why)?;
+    let number = |i: usize| found.get(i).and_then(|m| m.as_str().parse::<u32>().ok());
+    let (mut hour, minute) = (number(4)?, number(5).unwrap_or(0));
+    match found.get(6).map(|m| m.as_str().to_lowercase()) {
+        Some(_) if !(1..=12).contains(&hour) => return None,
+        Some(half) => hour = hour % 12 + if half == "pm" { 12 } else { 0 },
+        // "resets 5" alone is not a time of day.
+        None if found.get(5).is_none() => return None,
+        None => {}
+    }
+    use chrono::Datelike;
+    let today = chrono::DateTime::from_timestamp_millis(now + offset)?.date_naive();
+    let time = |day: chrono::NaiveDate| Some(day.and_hms_opt(hour, minute, 0)?.and_utc().timestamp_millis() - offset);
+    let Some(month) = found.get(1) else {
+        return time(today).filter(|at| *at > now).or_else(|| time(today.succ_opt()?));
+    };
+    let month = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].iter().position(|m| month.as_str().eq_ignore_ascii_case(m))? as u32 + 1;
+    let day = |year| chrono::NaiveDate::from_ymd_opt(year, month, number(2)?);
+    if let Some(year) = number(3) {
+        return time(day(year as i32)?);
+    }
+    // In December "Jan 4" is next year's, and in January "Dec 30" last year's.
+    let this = day(today.year())?;
+    time(match (this - today).num_days() {
+        far if far < -180 => day(today.year() + 1)?,
+        far if far > 180 => day(today.year() - 1)?,
+        _ => this,
+    })
+}
+
 // ------------------------------------------------------------------ leaner on-call
 
 /// Bodies longer than this arrive shortened from `century-board wait` / `inbox`.
@@ -422,5 +474,28 @@ mod tests {
         assert!(text.len() <= HANDOFF_LIMIT, "{}", text.len());
         assert!(text.contains("- #1019 ") && text.contains("- #200 ") && !text.contains("- #1 KJ"));
         assert!(text.contains(" older: run century-board inbox") && text.ends_with("for what is new."));
+    }
+
+    #[test]
+    fn a_limit_line_says_when_the_plan_resets() {
+        // 2 Jan 2027 12:11 in Bangkok.
+        let (offset, hour) = (7 * 3_600_000, 3_600_000);
+        let midnight = chrono::NaiveDate::from_ymd_opt(2027, 1, 2).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp_millis() - offset;
+        let now = midnight + 12 * hour + 11 * 60_000;
+        let at = |why: &str| reset_at(why, now, offset).map(|t| (t - midnight) as f64 / hour as f64);
+        for (why, want) in [
+            ("You've hit your weekly limit · resets Jan 4 at 9pm (Asia/Bangkok)", 69.0),
+            ("5-hour limit reached ∙ resets 2pm", 14.0),
+            ("You've hit your session limit · resets 12:30pm (Asia/Bangkok)", 12.5),
+            ("You've hit your session limit · resets 2am", 26.0),
+            ("You've hit your usage limit. Try again at 15:05.", 15.0 + 5.0 / 60.0),
+            ("You've hit your usage limit. Try again at Jan 7th, 2027 3:30 PM.", 135.5),
+            ("You've hit your weekly limit · resets Dec 30 at 9pm", -51.0),
+        ] {
+            assert!((at(why).unwrap() - want).abs() < 1e-6, "{why}: {:?}", at(why));
+        }
+        assert_eq!(reset_at("Try again in 2 days 3 hours 5 minutes.", now, offset), Some(now + 51 * hour + 300_000));
+        assert_eq!((at("You've hit your usage limit."), at("resets 5"), at("resets 25pm")), (None, None, None));
+        assert!(one_model("You've hit your Opus limit · resets 2pm") && !one_model("You've hit your weekly limit"));
     }
 }
