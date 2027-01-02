@@ -103,6 +103,16 @@ try {
     await p.run(`document.querySelector('#page .ss-row[data-id="s1"]').click()`); await p.sleep(700);
     assert.equal(await p.run(`document.querySelector('#page [data-act="paused-start"][data-session]').dataset.session`), "s1");
     await shot("3-session");
+    // The bar above the message box of a chat, which is outside #page: in line with the box, one row.
+    await p.run(`{ const now = Date.now(); window.__paused = { plans: [], agents: ["s1", "s2"].map((sessionId) => ({ sessionId, account: "", since: now, waiting: 0 })) }; }`);
+    await p.sleep(5000);
+    await p.run(`document.querySelector('[data-act="task"][data-id="t1"]').click()`); await p.sleep(900);
+    const bar = await p.run(`(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), b = r(".desk-reading .paused-bar");
+      const box = document.querySelector("#message").closest("form").getBoundingClientRect(), go = r(".paused-bar .button"), text = r(".paused-bar p");
+      return { left: b.left - box.left, right: b.right - box.right, gap: box.top - b.bottom, row: Math.abs((go.top + go.bottom) - (text.top + text.bottom)) / 2 }; })()`);
+    await shot("5-chat");
+    assert.ok(Math.abs(bar.left) <= 1 && Math.abs(bar.right) <= 1 && bar.gap >= 4 && bar.row <= 2, JSON.stringify(bar));
+    await p.run(`document.querySelector('#nav [data-view="sessions"]').click()`); await p.sleep(700);
     // The Claude plan in the panel of a Claude agent.
     await p.run(`{ const real = Date.now; Date.now = () => real() + 60000; } // Past the 45 seconds a reading is kept.
       window.__paused = null; [...document.querySelectorAll("#page .ss-row")].find((x) => x.innerText.includes("Claude")).click()`); await p.sleep(900);
