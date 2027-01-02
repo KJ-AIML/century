@@ -10,6 +10,7 @@ import { btn, esc, icon, ago } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { backendText } from "./backend-th.js";
 import { T } from "./chat-th.js";
+import { pausedOf } from "./paused.js";
 
 /** How to sign in to each CLI from a shell. */
 export const SIGN_IN = { Claude: "claude auth login", Codex: "codex login", OpenCode: "opencode auth login", Grok: "grok login", Agy: "agy login" };
@@ -93,7 +94,7 @@ export function failureItems(data, projectMap, taskMap, now = Date.now()) {
     if (!project || project.sample || now - at > RECENT || hidden[session.id] === at) continue;
     if (["full", "limit", "restarting"].includes(session.context?.state)) continue; // its own item
     const f = failureOf(session);
-    if (!f) continue;
+    if (!f || (f.id === "limit" && pausedOf(data, session.id)?.account)) continue;
     const task = session.taskId ? taskMap.get(session.taskId) : null;
     out.push({ kind: "failed", row: { id: session.id, label: `${session.name}: ${f.words}`, createdAt: at, status: "pending", target: "you", runId: session.runId },
       project, session, task: task?.workspaceId === project.id ? task : null });

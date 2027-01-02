@@ -94,6 +94,13 @@ These rules come directly from user feedback and two rounds of blind first-time 
 8. **Chat text follows the Text size setting** (`--reader-size` / `--type-reading`); never hard-code a body font size in the thread.
 9. **PowerShell 5.1 Compatibility**:
    - Windows PowerShell 5.1 is common on user machines; avoid `&&` in copied PowerShell commands (use `;` or separate lines).
+10. **A used-up plan is one notice, and only the owner starts its agents again** (`store/paused.rs`, `controller/paused.rs`, `ui/paused.js`):
+   - When one agent meets its plan's limit, every running agent on the same plan is paused (`paused_agents`). API-key agents, other Agy accounts and limits of a single model are not.
+   - The plan's return is a second notice and starts nobody. The owner starts a project, all of them, or one agent; the owner's own message to an agent starts that agent only. Posts from other agents wait.
+   - A paused agent's `century-board wait` goes on waiting, so it uses no quota. Claude Code's own limit question is answered "Stop and wait" (`controller/prompt_watch.rs`), matched by its exact options.
+   - Opening Century starts only the agents of the project used last; the others wait the same way.
+11. **Claude's plan figures come from the agents' statusLine** (`store/claude_usage.rs`): on macOS the CLI's sign-in is in the Keychain, which Century never reads. The figures are as old as the last answer of a Claude agent in Century.
+12. **Enter sends, Shift+Enter starts a new line** in the message boxes; never while an input method is composing (Thai, Japanese).
 
 ---
 

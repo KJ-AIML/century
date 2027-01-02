@@ -51,7 +51,7 @@ assert.match(html, /class="conv-topic" title="Buttons &amp; search"/);
 assert.match(html, /<span class="conv-roster-label">On this card<\/span>/);
 assert.match(html, /data-act="manage-members" data-id="t"/);
 assert.match(html, /data-act="desk-tab" data-id="evidence"[^>]*>Files</);
-assert.match(html, /<kbd class="k-mac">⌘↵<\/kbd><kbd class="k-win">Ctrl Enter<\/kbd> to post/);
+assert.match(html, /<kbd class="k-mac">↵<\/kbd><kbd class="k-win">Enter<\/kbd> to post · <kbd class="k-mac">⇧↵<\/kbd><kbd class="k-win">Shift Enter<\/kbd> new line/);
 assert.match(html, /<div id="steps-capsule"><\/div>[\s\S]*<div id="composer-meter"><\/div>/);
 assert.match(html, /class="composer-target sr-only"[^>]*><span>Posting to<\/span><strong>Fix &lt;caption&gt;<\/strong>/);
 assert.match(html, /<option value="">Everyone<\/option>/);

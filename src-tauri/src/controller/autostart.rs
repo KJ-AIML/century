@@ -104,6 +104,7 @@ impl Controller {
         }
         // Started or stopped by hand: nothing is kept off any more.
         let _ = self.store.apply("stopline.forget", json!({"sessionId": id}));
+        let _ = self.store.apply("paused.free", json!({"sessionId": id}));
         let mut started = self.started.lock().unwrap_or_else(|e| e.into_inner());
         if running {
             started.insert(id.to_owned());
@@ -138,7 +139,8 @@ impl Controller {
         (self.changed)();
     }
 
-    /// Starts the agents that were running when Century last quit, in the background.
+    /// Starts the agents that were running when Century last quit, in the background: those of the
+    /// project used last.
     pub fn resume_agents(self: &Arc<Self>, timing: Timing) {
         let pending = match self.store.apply("agent.autostart.pending", json!({})) {
             Ok(Value::Array(rows)) if !rows.is_empty() => rows,
@@ -152,12 +154,23 @@ impl Controller {
             json!({"id": uuid::Uuid::new_v4().to_string(), "state": "starting", "restarted": [], "failed": [],
                 "pending": pending.iter().map(name_of).collect::<Vec<_>>()});
         (self.changed)();
+        let all = pending.len();
         let weak = Arc::downgrade(self);
         let spawned = std::thread::Builder::new().name("century-autostart".into()).spawn(move || {
             if !pause(&weak, timing.delay) {
                 return;
             }
-            for (i, row) in pending.iter().enumerate() {
+            // The project used last; the others wait until the owner wants them (store/paused.rs).
+            let Some(rows) = weak.upgrade().and_then(|core| {
+                let rows = core.store.apply("paused.launch", json!({})).map_err(|error| eprintln!("Choose agents to restart: {error}")).ok()?;
+                let rows = rows.as_array()?.clone();
+                core.report(|r| {
+                    r["pending"] = rows.iter().map(name_of).collect();
+                    r["waiting"] = json!(all.saturating_sub(rows.len()));
+                });
+                Some(rows)
+            }) else { return };
+            for (i, row) in rows.iter().enumerate() {
                 if i > 0 && !pause(&weak, timing.gap) {
                     return;
                 }

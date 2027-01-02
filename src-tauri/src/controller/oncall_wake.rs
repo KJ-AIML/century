@@ -36,15 +36,29 @@ pub(super) const SHOWN_WITHIN: Duration = Duration::from_secs(3);
 /// own keys; Enter would then choose something there. Seen with Codex 0.177.4 (2026-12-28): the line
 /// answered its trust question and Enter opened another conversation. An earlier wake line still on
 /// screen does not count: only one more of them, or one lower down (the older scrolled away), does.
-pub(super) fn line_shown(before: &[String], now: &[String]) -> bool {
-    let ((had, was_at), (has, at)) = (wake_lines(before), wake_lines(now));
+pub(super) fn line_shown(line: &str, before: &[String], now: &[String]) -> bool {
+    let ((had, was_at), (has, at)) = (wake_lines(line, before), wake_lines(line, now));
     has > had || has > 0 && at > was_at
 }
 
-/// How many wake lines the screen shows, and the row where the last one starts. Borders and line
+/// Types one of Century's fixed lines and presses Enter once the input box has it. `before`: the screen now.
+pub(super) fn type_line(terminals: &crate::terminal::Terminals, key: &str, before: &[String], line: &str) -> Result<(), String> {
+    terminals.send_keys(key, line)?;
+    std::thread::sleep(ENTER_AFTER);
+    let typed = Instant::now();
+    while !terminals.screens().iter().any(|v| v.key == key && line_shown(line, before, &v.lines)) {
+        if typed.elapsed() >= SHOWN_WITHIN {
+            return Err("its input box did not take the line, so Enter was not pressed.".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    terminals.send_keys(key, "\r")
+}
+
+/// How many times the screen shows the line, and the row where the last one starts. Borders and line
 /// breaks between the words do not count.
-fn wake_lines(screen: &[String]) -> (usize, usize) {
-    let head = NUDGE.split_once(". ").map_or(NUDGE, |(head, _)| head);
+fn wake_lines(line: &str, screen: &[String]) -> (usize, usize) {
+    let head = line.split_once(". ").map_or(line, |(head, _)| head);
     let head: Vec<char> = head.chars().filter(|c| c.is_alphanumeric()).collect();
     let letters: Vec<(char, usize)> =
         screen.iter().enumerate().flat_map(|(row, line)| line.chars().filter(|c| c.is_alphanumeric()).map(move |c| (c, row))).collect();
@@ -183,16 +197,16 @@ mod tests {
     #[test]
     fn enter_follows_only_a_line_the_input_box_took_whole() {
         let lines = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
-        assert!(line_shown(&[], &lines("│ › Century: new board messages for you. Run century-  │\n│   board inbox, handle the rows not marked handled │")));
+        assert!(line_shown(NUDGE, &[], &lines("│ › Century: new board messages for you. Run century-  │\n│   board inbox, handle the rows not marked handled │")));
         // Codex's trust screen kept the first three letters.
-        assert!(!line_shown(&[], &lines("› tury: new board messages for you. Run century-board inbox, handle the rows")));
-        assert!(!line_shown(&[], &lines("  Trust this folder?\n› 1. Trust and continue\n  2. Back")));
+        assert!(!line_shown(NUDGE, &[], &lines("› tury: new board messages for you. Run century-board inbox, handle the rows")));
+        assert!(!line_shown(NUDGE, &[], &lines("  Trust this folder?\n› 1. Trust and continue\n  2. Back")));
         // An earlier wake line above a question that took the new one.
         let old = "> Century: new board messages for you. Run\n  Done.\n\n";
-        assert!(!line_shown(&lines(&format!("{old}› ")), &lines(&format!("{old}  You hit your limit.\n  1 Buy more"))));
-        assert!(!line_shown(&lines(&format!("\n\n{old}› ")), &lines(&format!("{old}  You hit your limit.\n  1 Buy more"))), "it only moved up");
-        assert!(line_shown(&lines(&format!("{old}› ")), &lines(&format!("{old}› Century: new board messages for you. Run"))));
-        assert!(line_shown(&lines(&format!("{old}› ")), &lines("  Done.\n\n› Century: new board messages for you. Run")), "the older one scrolled away");
+        assert!(!line_shown(NUDGE, &lines(&format!("{old}› ")), &lines(&format!("{old}  You hit your limit.\n  1 Buy more"))));
+        assert!(!line_shown(NUDGE, &lines(&format!("\n\n{old}› ")), &lines(&format!("{old}  You hit your limit.\n  1 Buy more"))), "it only moved up");
+        assert!(line_shown(NUDGE, &lines(&format!("{old}› ")), &lines(&format!("{old}› Century: new board messages for you. Run"))));
+        assert!(line_shown(NUDGE, &lines(&format!("{old}› ")), &lines("  Done.\n\n› Century: new board messages for you. Run")), "the older one scrolled away");
     }
 
     #[test]

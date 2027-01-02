@@ -15,6 +15,7 @@ import { runDetail, runMeta, runState, runWords } from "./run-request.js";
 import { contextDetail } from "./context-care.js";
 import { failureDetail } from "./failures.js";
 import { swapButton, swapDetail, swapMeta } from "./swap.js";
+import { planDetail, planFace, planMeta, planOrigin } from "./paused.js";
 import { T, chatTh } from "./chat-th.js";
 import { phoneAlert } from "./phone-notify.js";
 import { checkDetail, checkEmpty, checkItems, checkListItem } from "./ready-check.js";
@@ -50,6 +51,10 @@ export function needsMeta(item) {
     return { approval: false, terminal: false, external: false, sending: false, care: true, label: T("Failed", "ล้มเหลว"), glyph: "alert",
       ...(kind === "failed" ? {} : swapMeta(item)), verb: open, short: open, action: "session" };
   }
+  if (kind === "plan") {
+    const open = T("Open", "เปิดดู");
+    return { approval: false, terminal: false, external: false, sending: false, plan: true, ...planMeta(item), verb: open, short: open, action: "needs-you" };
+  }
   const approval = kind === "approval", terminal = kind === "terminal";
   const external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
   return {
@@ -84,11 +89,11 @@ export function needsGroups(items, currentId = "") {
   const groups = new Map();
   for (const item of items) {
     const id = item.project.id;
-    if (!groups.has(id)) groups.set(id, { id, name: item.project.name, sample: Boolean(item.project.sample), items: [] });
+    if (!groups.has(id)) groups.set(id, { id, name: item.project.name, sample: Boolean(item.project.sample), every: Boolean(item.project.every), items: [] });
     groups.get(id).items.push(item);
   }
   const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-  return [...groups.values()].sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId) || names.compare(a.name, b.name));
+  return [...groups.values()].sort((a, b) => Number(b.every) - Number(a.every) || Number(b.id === currentId) - Number(a.id === currentId) || names.compare(a.name, b.name));
 }
 
 /**
@@ -103,7 +108,8 @@ export function needsScope(s) {
   const name = s.spaceDetail?.space?.id === id ? s.spaceDetail.space.name : bound?.name || "";
   return { id, name, workspaceId: bound?.workspaceId || "", tasks };
 }
-export const inScope = (scope, item) => !scope || (scope.workspaceId && item.project?.id === scope.workspaceId) || (item.task && scope.tasks.has(item.task.id));
+export const inScope = (scope, item) => !scope || (scope.workspaceId && item.project?.id === scope.workspaceId) || (item.task && scope.tasks.has(item.task.id))
+  || Boolean(item.groups?.some((g) => g.project.id === scope.workspaceId));
 
 const TABS = ["you", "check", "others"];
 const tabOf = (id) => (TABS.includes(id) ? id : "you");
@@ -127,18 +133,18 @@ export function needsModel(s) {
 function listItem(item, on) {
   if (item.kind === "check") return checkListItem(item, on);
   const m = needsMeta(item), { row, project, session, task } = item;
-  const origin = [task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), project.name].filter(Boolean);
+  const origin = m.plan ? [planOrigin(item)] : [task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), project.name].filter(Boolean);
   return `<button type="button" class="ny-item${on ? " is-on" : ""}" data-act="needs-select" data-id="${esc(row.id)}" data-kind="${esc(item.kind)}"` +
     ` data-request-kind="${esc(item.kind)}" aria-current="${on ? "true" : "false"}">` +
-    `<span class="ny-item-av" aria-hidden="true">${session ? agentFace(session, "ny-provider") : icon(m.glyph, 15)}</span>` +
+    `<span class="ny-item-av" aria-hidden="true">${m.plan ? planFace(item, "ny-provider") : session ? agentFace(session, "ny-provider") : icon(m.glyph, 15)}</span>` +
     `<span class="ny-item-main"><span class="ny-item-top"><span class="ny-kind${m.sending ? "" : " is-" + item.kind}${m.tone ? " is-tone-" + m.tone : ""}">${esc(m.label)}</span><time>${esc(ago(row.createdAt))}</time></span>` +
     `<span class="ny-item-title">${esc(row.label)}</span>` +
     `<span class="ny-item-origin">${origin.map(esc).join(" · ")}</span></span></button>`;
 }
 
 function groupHead(group) {
-  return `<div class="ny-group" role="presentation"><span class="ny-group-mark" aria-hidden="true">${TABLE_MARK}</span>` +
-    `<span class="ny-group-name">Local · ${esc(group.name)}</span><span class="ny-group-n">${group.items.length}</span></div>`;
+  return `<div class="ny-group" role="presentation">${group.every ? "" : `<span class="ny-group-mark" aria-hidden="true">${TABLE_MARK}</span>`}` +
+    `<span class="ny-group-name">${group.every ? "" : "Local · "}${esc(group.name)}</span><span class="ny-group-n">${group.items.length}</span></div>`;
 }
 
 /** Detail pane for one item, with the same actions as today's queue row and dialogs. */
@@ -149,6 +155,7 @@ export function needsDetail(s, item) {
     return `<article class="ny-detail" aria-labelledby="ny-title" data-request-kind="${esc(item.kind)}" data-id="${esc(row.id)}">` +
       (item.kind === "failed" ? failureDetail(session, swapButton(s.data, session)) : swapDetail(s, item)) + "</article>";
   }
+  if (m.plan) return `<article class="ny-detail" aria-labelledby="ny-title" data-request-kind="plan" data-id="${esc(row.id)}">${planDetail(item)}</article>`;
   const path = session?.worktree || project.path || "";
   const meta = [m.label, ago(row.createdAt), row.runId ? T("Run ", "รัน ") + String(row.runId).slice(-8) : ""].filter(Boolean);
   const origin = [m.run ? session?.name : "", session ? session.provider : "", sessionMode(session), task?.title || "", session?.branch || project.name].filter(Boolean);
@@ -218,7 +225,7 @@ function emptyQueue(tab, scope = null, th = false) {
 /** The Needs you view. */
 export function needsView(s) {
   const model = needsModel(s);
-  const places = model.groups.length;
+  const places = model.groups.filter((g) => !g.every).length;
   const th = s.settings?.language === "th";
   const scope = model.scope;
   const topic = model.sample ? T("Sample project", "โปรเจกต์ตัวอย่าง")

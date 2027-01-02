@@ -432,6 +432,8 @@ pub fn format_waiting_message(item: &WaitingItem, lang: &str, discord_plain: boo
             "setup" => "รอคุณอนุมัติการตั้งค่า",
             "context_full" => "หยุดเพราะบริบทเต็ม",
             "limit" => "หยุดเพราะโควตาหมด",
+            "plan_out" => "หมดโควตา เอเจนต์ที่ใช้อยู่หยุดทั้งหมด",
+            "plan_back" => "กลับมาใช้ได้แล้ว เลือกว่าจะเริ่มเอเจนต์ที่ไหน",
             _ => "รอคุณอนุมัติ",
         };
         match card {
@@ -445,6 +447,8 @@ pub fn format_waiting_message(item: &WaitingItem, lang: &str, discord_plain: boo
             "setup" => "is waiting for setup approval",
             "context_full" => "stopped because its context is full",
             "limit" => "stopped because its plan limit is used up",
+            "plan_out" => "is out of quota, and its agents are stopped",
+            "plan_back" => "has quota again. Choose which agents start",
             _ => "is waiting for approval",
         };
         match card {

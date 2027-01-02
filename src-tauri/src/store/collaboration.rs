@@ -283,6 +283,7 @@ pub(super) fn claim(db: &Connection) -> Result<Value> {
     let mut rows=query(db,base,"WHERE d.state='queued' AND d.next_attempt<=?1 AND s.mode='managed'
         AND s.status IN ('ready','review')
         AND s.id NOT IN (SELECT from_id FROM agent_swaps WHERE returned_at IS NULL)
+        AND s.id NOT IN (SELECT session_id FROM paused_agents)
         AND NOT EXISTS(SELECT 1 FROM requests a WHERE a.session_id=s.id AND a.run_id=s.run_id AND a.status IN ('pending','sending'))
         AND NOT EXISTS(SELECT 1 FROM board_deliveries other WHERE other.session_id=s.id AND other.run_id=s.run_id AND other.state='claimed')
         ORDER BY m.seq,d.session_id LIMIT 1",[now()])?;

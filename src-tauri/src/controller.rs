@@ -14,6 +14,7 @@ mod oncall_wake;
 mod prompt_watch;
 mod review;
 mod run_requests;
+mod paused;
 mod stop_line;
 pub(crate) mod worktree;
 
@@ -155,7 +156,8 @@ impl Controller {
             }
             "insights.local" => return Ok(crate::store::local_usage::scan_local_usage(&self.store)),
             "quotas.live" => {
-                let live = crate::store::live_quotas::fetch_live_quotas(&p);
+                let mut live = crate::store::live_quotas::fetch_live_quotas(&p);
+                self.add_claude_usage(&mut live, p["accountId"].as_str().unwrap_or(""));
                 let _ = self.store.apply("stopline.note", json!({"accounts": live["accounts"]}));
                 return Ok(live);
             }
@@ -294,6 +296,12 @@ impl Controller {
                     .flatten()
                     .and_then(|key| key.strip_prefix("session:").map(str::to_owned));
                 let out = self.terminals.interact(op, terminal, &p)?;
+                // The owner typed something to a paused agent (store/paused.rs).
+                if op == "terminal.write" && p["data"].as_str().is_some_and(|d| d.contains('\r')) {
+                    if let Some(id) = self.terminals.key_of(terminal).as_deref().and_then(|k| k.strip_prefix("session:")) {
+                        let _ = self.store.apply("paused.free", json!({"sessionId": id}));
+                    }
+                }
                 if let Some(id) = ended {
                     self.mark_running(&id, false);
                 }

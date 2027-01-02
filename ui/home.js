@@ -7,6 +7,7 @@
 // .channel-state / .history-plot i, [data-act=motion], .shared-work .open-conversation[data-at],
 // .exchange-preview, .board-feed .feed-filters [data-filter], .updates-list .activity-row .event-icon
 // .activity-route, [data-act=quick-start], [data-act=attach-project], form[data-form=group-chat].
+import { pausedBar } from "./paused.js";
 import { word } from "./words.js";
 import { firstDayCard } from "./first-day.js";
 import { ago, btn, esc, icon, kinds, noItems, projectStages, sessionMark, stageTone, stageWord, time } from "./visuals.js";
@@ -308,7 +309,7 @@ export function home(s) {
   return `<div class="hm" data-place="${esc(w?.id || "")}">` +
     `<header class="hm-head"><h1>${icon("home", 15)}<span>${T("Home", "หน้าแรก")}</span></h1>${topic}<div class="hm-acts">${actions}</div></header>` +
     `<div class="hm-body">${w?.sample ? "" : awayCard(s, st.owner) + firstDayCard(s, w, roster, cards, all)}${kpis(st)}` +
-    `<div class="hm-grid"><div class="hm-col">${needsBlock(s, st)}${agentsTable(s, roster, all, st.attention)}</div>` +
+    `<div class="hm-grid"><div class="hm-col">${pausedBar(s.data, s.workspaceId)}${needsBlock(s, st)}${agentsTable(s, roster, all, st.attention)}</div>` +
     `<div class="hm-col">${chatCard(s, cards, roster, all)}${tasksCard(s, cards, st)}</div></div>` +
     recent(s, all) + "</div></div>";
 }

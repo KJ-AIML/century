@@ -67,10 +67,26 @@ impl Controller {
         Ok(done)
     }
 
+    /// The Claude plan as its agents report it (store/claude_usage.rs), when the service could not be asked:
+    /// on macOS the CLI's sign-in is in the Keychain.
+    pub(super) fn add_claude_usage(&self, live: &mut Value, only: &str) {
+        let Some(list) = live["accounts"].as_array_mut().filter(|_| matches!(only, "" | "native:Claude")) else { return };
+        if list.iter().any(|a| a["id"] == "native:Claude" && a["status"] == "ok") {
+            return;
+        }
+        if let Some(account) = self.store.apply("quotas.claude", json!({})).ok().filter(Value::is_object) {
+            list.retain(|a| a["id"] != "native:Claude");
+            list.insert(0, account);
+        }
+    }
+
     /// Part of the context care loop.
     pub(super) fn stop_line_tick(self: &Arc<Self>) {
         if !due(&self.stops.released, EVERY) {
             return;
+        }
+        if let Some(account) = self.store.apply("quotas.claude", json!({})).ok().filter(Value::is_object) {
+            let _ = self.store.apply("stopline.note", json!({"accounts": [account]}));
         }
         if let Ok(done) = self.store.apply("stopline.release", json!({})) {
             let ids: Vec<String> = done["start"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();

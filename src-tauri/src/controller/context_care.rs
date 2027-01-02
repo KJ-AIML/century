@@ -41,6 +41,8 @@ pub(super) struct Desk {
     ended: Mutex<HashMap<String, u64>>,
     /// Last footer reading per session (only changes are recorded).
     screen: Mutex<HashMap<String, i64>>,
+    /// Agents whose pause ended, and when (controller/paused.rs).
+    pub(super) released: Mutex<HashMap<String, Instant>>,
 }
 
 fn int(v: &Value) -> i64 {
@@ -60,6 +62,7 @@ impl Controller {
             }
             core.care_tick(&timing);
             core.stop_line_tick();
+            core.paused_tick();
             core.night_tick();
         });
         if let Err(error) = spawned {
@@ -84,9 +87,19 @@ impl Controller {
         self.care_note(id, format!("Stopped because its context is full ({why}). Restart with summary starts a fresh session that keeps its name, cards and channels."));
     }
 
-    fn mark_limit(&self, id: &str, why: &str) {
+    /// False when the line is from before.
+    fn mark_limit(&self, id: &str, why: &str) -> bool {
+        if self.just_released(id) {
+            return false;
+        }
+        if self.store.apply("paused.out", json!({"sessionId": id, "why": why})).is_ok_and(|done| done == "old") {
+            // Looked at again in a while.
+            self.care.released.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned(), Instant::now());
+            return false;
+        }
         self.care_state(id, "limit", why);
         self.care_note(id, format!("Stopped because its plan limit is used up: {why}"));
+        true
     }
 
     fn care_tick(&self, timing: &CareTiming) {
@@ -118,8 +131,7 @@ impl Controller {
                 self.mark_full(id, why);
                 touched = true;
             } else if let Some(why) = care::limit_reached(&tail) {
-                self.mark_limit(id, &why);
-                touched = true;
+                touched |= self.mark_limit(id, &why);
             }
         }
         if touched {
@@ -159,8 +171,7 @@ impl Controller {
                     return true;
                 }
                 if let Some(why) = care::limit_reached(&tail.join("\n")) {
-                    self.mark_limit(id, &why);
-                    return true;
+                    return self.mark_limit(id, &why);
                 }
             }
         }

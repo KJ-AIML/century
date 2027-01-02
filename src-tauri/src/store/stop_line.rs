@@ -213,10 +213,14 @@ fn passed(db: &Connection, session: &str) -> Result<bool> {
 
 /// Whether new work must wait, without remembering a hold (the night shift keeps its own list).
 pub(super) fn blocks(db: &Connection, session: &str) -> Result<bool> {
-    Ok(stops(db, session)?.is_some())
+    Ok(paused::out_of_plan(db, session)? || stops(db, session)?.is_some())
 }
 
 fn check(db: &Connection, session: &str, what: &str) -> Result<Value> {
+    // Paused (paused.rs): its plan's own notice covers it.
+    if paused::holds(db, session)? {
+        return Ok(json!(true));
+    }
     if stops(db, session)?.is_none() {
         return Ok(json!(false));
     }
@@ -240,7 +244,8 @@ fn release(db: &Connection) -> Result<Value> {
         let idle = row["what"] == "wake" && !waiting.iter().any(|w| w["sessionId"] == row["id"]);
         if idle || stops(db, id)?.is_none() {
             gone += db.execute("DELETE FROM stop_line_held WHERE session_id=?1", [id])?;
-            if row["what"] == "start" {
+            // After a reset the owner chooses who starts (paused.rs), unless they said go on.
+            if row["what"] == "start" && (passed(db, id)? || !paused::after_reset(db, id)?) {
                 start.push(id.to_owned());
             }
         }
@@ -308,12 +313,20 @@ mod tests {
         assert_eq!(held(), json!([]));
         store.apply("stopline.release", json!({})).unwrap();
 
-        // Held at its prompt, then Century restarts: after the reset it is started, not forgotten.
+        // Held at its prompt, then Century restarts: after the reset it waits for the owner, not forgotten.
         store.apply("stopline.note", reading(4.0, hour)).unwrap();
         assert!(check(&molt, "wake") && check(&molt, "start") && check(&molt, "wake"));
         assert_eq!(held()[0]["what"], "start");
         store.apply("stopline.note", reading(4.0, now() - 1)).unwrap();
+        assert_eq!(store.apply("stopline.release", json!({})).unwrap()["start"], json!([]));
+        assert!(check(&molt, "start"), "paused (paused.rs)");
+        assert_eq!(store.apply("paused.start", json!({"account": "Claude"})).unwrap()["freed"][0]["id"], json!(molt));
+        // A line that moved is no reset: it is started.
+        store.apply("stopline.note", reading(4.0, hour)).unwrap();
+        assert!(check(&molt, "start"));
+        store.apply("stopline.set", json!({"percent": 2})).unwrap();
         assert_eq!(store.apply("stopline.release", json!({})).unwrap()["start"], json!([molt]));
+        store.apply("stopline.set", json!({"percent": 5})).unwrap();
         // Ended by hand, nothing is held for it.
         store.apply("stopline.note", reading(4.0, hour)).unwrap();
         assert!(check(&molt, "wake"));
