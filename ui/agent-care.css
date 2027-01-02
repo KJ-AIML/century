@@ -48,9 +48,11 @@
 .swap-pick .sp-row small { display: block; font-size: 12.5px; color: var(--fg-muted); overflow-wrap: anywhere; }
 
 /* Agents that wait for the owner (ui/paused.js), above a message box and on a project's home. */
-#page .paused-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg-inset); font-size: 13px; color: var(--fg-default); }
-#page .paused-bar > .glyph { flex: none; color: var(--fg-icon); }
-#page .paused-bar p { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-#page .paused-bar strong { font-weight: 600; }
-#page .paused-bar p span { color: var(--fg-muted); }
-#page .paused-bar .button { flex: none; }
+.paused-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg-inset); font-size: 13px; color: var(--fg-default); }
+.paused-bar > .glyph { flex: none; color: var(--fg-icon); }
+.paused-bar p { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.paused-bar strong { font-weight: 600; }
+.paused-bar p span { color: var(--fg-muted); }
+.paused-bar .button { flex: none; }
+/* In line with the message box below it. */
+.desk-reading > .paused-bar { flex: none; margin-inline: var(--conv-pad); }
